@@ -101,7 +101,8 @@
 	"resourceledger.craft.nothing": "Пока ничего из списка",
 	"resourceledger.craft.on_list": "В списке, не хватает %s",
 	"resourceledger.craft.on_the_way": "Нужно для списка: %s",
-	"resourceledger.craft.click": "Клик – разложить в сетку, Shift+клик – на все стаки",
+	"resourceledger.craft.click": "Клик – выложить на %s раз (выйдет %s шт.)",
+	"resourceledger.craft.shift_click": "Shift+клик – на все стаки",
 
 	"resourceledger.config.title": "Resource Ledger: настройки",
 	"resourceledger.config.search": "Поиск по настройкам",

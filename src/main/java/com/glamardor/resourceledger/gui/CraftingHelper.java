@@ -47,13 +47,26 @@ import java.util.Set;
  */
 public final class CraftingHelper {
 
-	private static final int WIDTH = 150;
+	private static final int WIDTH = 210;
+	/** A grid slot holds a stack, so one click can never lay out more crafts than this. */
+	private static final int MAX_CRAFTS = 64;
+
+	/**
+	 * Crafts still to be added one at a time. The game's request knows only "one craft" and "as
+	 * many as fit", so an exact amount is "one craft" asked for that many times – exactly what
+	 * clicking a recipe in the book again and again does. One a tick, so the server gets them in a
+	 * steady trickle rather than a burst.
+	 */
+	private static int pendingSync = -1;
+	private static net.minecraft.recipe.NetworkRecipeId pendingRecipe;
+	private static int pendingLeft;
 	private static final int ROW = 18;
 
 	private CraftingHelper() {
 	}
 
 	public static void install() {
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(CraftingHelper::tick);
 		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
 			if (!(screen instanceof CraftingScreen) && !(screen instanceof InventoryScreen)) {
 				return;
@@ -76,6 +89,19 @@ public final class CraftingHelper {
 				return true;
 			});
 		});
+	}
+
+	private static void tick(MinecraftClient client) {
+		if (pendingLeft <= 0) {
+			return;
+		}
+		if (!(client.currentScreen instanceof HandledScreen<?> open) || client.interactionManager == null
+				|| open.getScreenHandler().syncId != pendingSync) {
+			pendingLeft = 0;
+			return;
+		}
+		client.interactionManager.clickRecipe(pendingSync, pendingRecipe, false);
+		pendingLeft--;
 	}
 
 	/**
@@ -103,6 +129,26 @@ public final class CraftingHelper {
 			}
 		}
 		return false;
+	}
+
+	/** "×592 (9 ст. + 16 шт.)", or just "×3" below a stack. */
+	private static Text needText(Candidate candidate) {
+		Text stacks = Amounts.stacks(candidate.id(), candidate.need());
+		net.minecraft.text.MutableText out = Text.literal("×" + candidate.need());
+		if (!stacks.getString().isEmpty()) {
+			out.append(" (").append(stacks).append(")");
+		}
+		return out;
+	}
+
+	private static int perCraft(Candidate candidate) {
+		return Math.max(1, candidate.result().getCount());
+	}
+
+	/** How many crafts cover what is missing, as far as one grid holds. */
+	private static int crafts(Candidate candidate) {
+		long needed = (candidate.need() + perCraft(candidate) - 1) / perCraft(candidate);
+		return (int) Math.max(1, Math.min(MAX_CRAFTS, needed));
 	}
 
 	private record Candidate(RecipeDisplayEntry entry, ItemStack result, String id, Text name, long need,
@@ -157,7 +203,7 @@ public final class CraftingHelper {
 					hoveredIndex = i + scroll;
 				}
 				context.drawItem(candidate.result(), x + 3, rowY + 1);
-				String need = "×" + candidate.need();
+				Text need = needText(candidate);
 				int needWidth = font.getWidth(need);
 				String name = font.trimToWidth(candidate.name(), WIDTH - 26 - needWidth - 4).getString();
 				context.drawTextWithShadow(font, name, x + 22, rowY + 5, candidate.onList() ? 0xFFFFFFFF : 0xFFB8C8FF);
@@ -169,10 +215,12 @@ public final class CraftingHelper {
 			}
 			if (hoveredIndex >= 0) {
 				Candidate candidate = candidates.get(hoveredIndex);
+				int crafts = crafts(candidate);
 				context.drawTooltip(font, List.of(candidate.name(),
 						Text.translatable(candidate.onList() ? "resourceledger.craft.on_list" : "resourceledger.craft.on_the_way",
-								candidate.need()),
-						Text.translatable("resourceledger.craft.click")), mouseX, mouseY);
+								Amounts.full(candidate.id(), candidate.need())),
+						Text.translatable("resourceledger.craft.click", crafts, crafts * perCraft(candidate)),
+						Text.translatable("resourceledger.craft.shift_click")), mouseX, mouseY);
 			}
 		}
 
@@ -203,8 +251,17 @@ public final class CraftingHelper {
 			if (client.interactionManager == null) {
 				return false;
 			}
-			client.interactionManager.clickRecipe(screen.getScreenHandler().syncId,
-					candidates.get(index).entry().id(), Screen.hasShiftDown());
+			Candidate candidate = candidates.get(index);
+			int sync = screen.getScreenHandler().syncId;
+			if (Screen.hasShiftDown()) {
+				pendingLeft = 0;
+				client.interactionManager.clickRecipe(sync, candidate.entry().id(), true);
+			} else {
+				client.interactionManager.clickRecipe(sync, candidate.entry().id(), false);
+				pendingSync = sync;
+				pendingRecipe = candidate.entry().id();
+				pendingLeft = crafts(candidate) - 1;
+			}
 			frames = 0;
 			return true;
 		}

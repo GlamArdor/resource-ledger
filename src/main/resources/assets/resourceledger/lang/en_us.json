@@ -101,7 +101,8 @@
 	"resourceledger.craft.nothing": "Nothing from the list yet",
 	"resourceledger.craft.on_list": "On the list, %s missing",
 	"resourceledger.craft.on_the_way": "Needed for the list: %s",
-	"resourceledger.craft.click": "Click to lay it out, Shift+click for full stacks",
+	"resourceledger.craft.click": "Click to lay out %s crafts (makes %s)",
+	"resourceledger.craft.shift_click": "Shift+click for full stacks",
 
 	"resourceledger.config.title": "Resource Ledger settings",
 	"resourceledger.config.search": "Search the settings",
