@@ -102,6 +102,11 @@ public class ResourceLedgerClient implements ClientModInitializer {
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(commands()));
 	}
 
+	/** The key that shows and hides the list, for the screens that have to catch it themselves. */
+	public static KeyBinding hudKey() {
+		return hudKey;
+	}
+
 	private static KeyBinding key(String name, int fallback) {
 		return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.resourceledger." + name,
 				InputUtil.Type.KEYSYM, fallback, CATEGORY));

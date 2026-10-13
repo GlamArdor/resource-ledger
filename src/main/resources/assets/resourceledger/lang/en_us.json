@@ -142,7 +142,7 @@
 	"resourceledger.option.outline_areas": "Area frames",
 	"resourceledger.option.outline_areas.tooltip": "A yellow frame around every area",
 	"resourceledger.option.crafting_helper": "Crafting table helper",
-	"resourceledger.option.crafting_helper.tooltip": "Next to the crafting table and the inventory, what from the list can be crafted right now. A click lays the ingredients out on the grid. Only recipes unlocked in the recipe book are shown",
+	"resourceledger.option.crafting_helper.tooltip": "Next to the crafting table and the inventory, what from the list can be crafted right now. A click lays the ingredients out on the grid. Only recipes unlocked in the recipe book are shown. Hidden together with the list on screen (the J key)",
 
 	"resourceledger.unit.lines": "%s",
 	"resourceledger.unit.blocks": "%s bl.",
@@ -154,7 +154,7 @@
 	"resourceledger.command.imported": "List «%s» taken from Litematica: %s lines",
 
 	"resourceledger.hud.shown": "List on screen shown",
-	"resourceledger.hud.hidden": "List on screen hidden. Bring it back with the key from the controls (J by default) or /ledger hud",
+	"resourceledger.hud.hidden": "List hidden, on screen and at the crafting table. Bring it back with J or /ledger hud",
 	"resourceledger.screen.hud": "On screen: %s",
 	"resourceledger.screen.hud.tooltip": "Show a short list over the game. Toggled quickly with a key (J by default) or /ledger hud"
 }

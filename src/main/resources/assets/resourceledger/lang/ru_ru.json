@@ -142,7 +142,7 @@
 	"resourceledger.option.outline_areas": "Рамки областей",
 	"resourceledger.option.outline_areas.tooltip": "Жёлтая рамка вокруг каждой области",
 	"resourceledger.option.crafting_helper": "Подсказка у верстака",
-	"resourceledger.option.crafting_helper.tooltip": "Рядом с верстаком и инвентарём – что из списка можно скрафтить прямо сейчас. Клик раскладывает ингредиенты в сетку. Показываются только рецепты, открытые в книге рецептов",
+	"resourceledger.option.crafting_helper.tooltip": "Рядом с верстаком и инвентарём – что из списка можно скрафтить прямо сейчас. Клик раскладывает ингредиенты в сетку. Показываются только рецепты, открытые в книге рецептов. Прячется вместе со списком на экране (клавиша J)",
 
 	"resourceledger.unit.lines": "%s",
 	"resourceledger.unit.blocks": "%s бл.",
@@ -154,7 +154,7 @@
 	"resourceledger.command.imported": "Список «%s» взят из Litematica: %s позиций",
 
 	"resourceledger.hud.shown": "Список на экране показан",
-	"resourceledger.hud.hidden": "Список на экране скрыт. Вернуть – клавиша из управления (по умолчанию J) или /ledger hud",
+	"resourceledger.hud.hidden": "Список скрыт, на экране и у верстака. Вернуть – J или /ledger hud",
 	"resourceledger.screen.hud": "На экране: %s",
 	"resourceledger.screen.hud.tooltip": "Показывать короткий список поверх игры. Быстро переключается клавишей (по умолчанию J) или командой /ledger hud"
 }

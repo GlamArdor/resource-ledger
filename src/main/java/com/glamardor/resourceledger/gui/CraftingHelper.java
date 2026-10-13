@@ -6,7 +6,9 @@ import com.glamardor.resourceledger.core.Planner;
 import com.glamardor.resourceledger.core.RecipeSet;
 import com.glamardor.resourceledger.data.ItemNames;
 import com.glamardor.resourceledger.mixin.HandledScreenAccessor;
+import com.glamardor.resourceledger.ResourceLedgerClient;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -63,7 +65,44 @@ public final class CraftingHelper {
 					!panel.click(mouseX, mouseY, button));
 			ScreenMouseEvents.allowMouseScroll(screen).register((s, mouseX, mouseY, horizontal, vertical) ->
 					!panel.scroll(mouseX, mouseY, vertical));
+			// The game hands keys to an open screen rather than to the key bindings, so the list key
+			// would do nothing exactly where the panel is in the way. Neither screen uses it.
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scancode, modifiers) -> {
+				if (ResourceLedgerClient.hudKey() != null && ResourceLedgerClient.hudKey().matchesKey(key, scancode)
+						&& !typing(s)) {
+					ResourceLedgerClient.toggleHud(client);
+					return false;
+				}
+				return true;
+			});
 		});
+	}
+
+	/**
+	 * Whether a text box has the caret: the recipe book's search, or a search field another mod puts
+	 * on the inventory. The key is a letter there and has to reach the box.
+	 */
+	private static boolean typing(Screen screen) {
+		net.minecraft.client.gui.Element focused = screen.getFocused();
+		for (int depth = 0; focused != null && depth < 8; depth++) {
+			if (focused instanceof net.minecraft.client.gui.widget.TextFieldWidget field) {
+				return field.isFocused();
+			}
+			// The book keeps its search box to itself; focused, it is the box that has the keys.
+			if (focused instanceof net.minecraft.client.gui.screen.recipebook.RecipeBookWidget<?> book) {
+				return book.isFocused();
+			}
+			if (!(focused instanceof net.minecraft.client.gui.ParentElement parent)) {
+				break;
+			}
+			focused = parent.getFocused();
+		}
+		for (net.minecraft.client.gui.Element child : screen.children()) {
+			if (child instanceof net.minecraft.client.gui.widget.TextFieldWidget field && field.isFocused()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private record Candidate(RecipeDisplayEntry entry, ItemStack result, String id, Text name, long need,
@@ -84,7 +123,9 @@ public final class CraftingHelper {
 		}
 
 		private boolean active() {
-			return LedgerConfig.get().craftingHelper && Ledger.plan() != null
+			// Hidden together with the list on the screen: one key puts all of it out of the way.
+			LedgerConfig config = LedgerConfig.get();
+			return config.craftingHelper && config.hudEnabled && Ledger.plan() != null
 					&& screen.getScreenHandler() instanceof AbstractCraftingScreenHandler;
 		}
 
