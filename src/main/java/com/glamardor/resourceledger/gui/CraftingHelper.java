@@ -1,0 +1,240 @@
+package com.glamardor.resourceledger.gui;
+
+import com.glamardor.resourceledger.Ledger;
+import com.glamardor.resourceledger.config.LedgerConfig;
+import com.glamardor.resourceledger.core.Planner;
+import com.glamardor.resourceledger.core.RecipeSet;
+import com.glamardor.resourceledger.data.ItemNames;
+import com.glamardor.resourceledger.mixin.HandledScreenAccessor;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.ingame.CraftingScreen;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.client.gui.screen.recipebook.RecipeResultCollection;
+import net.minecraft.item.ItemStack;
+import net.minecraft.recipe.RecipeDisplayEntry;
+import net.minecraft.recipe.RecipeFinder;
+import net.minecraft.recipe.display.RecipeDisplay;
+import net.minecraft.recipe.display.ShapedCraftingRecipeDisplay;
+import net.minecraft.recipe.display.ShapelessCraftingRecipeDisplay;
+import net.minecraft.recipe.display.SlotDisplayContexts;
+import net.minecraft.screen.AbstractCraftingScreenHandler;
+import net.minecraft.text.Text;
+import net.minecraft.util.context.ContextParameterMap;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Next to the crafting table and the inventory: what on the list, or on the way to it, can be
+ * made from what is in the inventory right now. A click lays the ingredients out on the grid.
+ *
+ * <p>The laying out is the recipe book's own "place recipe" request, so the server does the moving
+ * exactly as when the recipe is picked in the book – nothing is clicked slot by slot, and nothing
+ * happens that the server would not do for a vanilla player. The flip side is the same as the
+ * book's: only recipes the book has unlocked can be placed, and only those are offered.
+ */
+public final class CraftingHelper {
+
+	private static final int WIDTH = 150;
+	private static final int ROW = 18;
+
+	private CraftingHelper() {
+	}
+
+	public static void install() {
+		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+			if (!(screen instanceof CraftingScreen) && !(screen instanceof InventoryScreen)) {
+				return;
+			}
+			Panel panel = new Panel((HandledScreen<?>) screen);
+			ScreenEvents.afterRender(screen).register((s, context, mouseX, mouseY, delta) ->
+					panel.render(context, mouseX, mouseY));
+			ScreenMouseEvents.allowMouseClick(screen).register((s, mouseX, mouseY, button) ->
+					!panel.click(mouseX, mouseY, button));
+			ScreenMouseEvents.allowMouseScroll(screen).register((s, mouseX, mouseY, horizontal, vertical) ->
+					!panel.scroll(mouseX, mouseY, vertical));
+		});
+	}
+
+	private record Candidate(RecipeDisplayEntry entry, ItemStack result, String id, Text name, long need,
+			boolean onList) {
+	}
+
+	private static final class Panel {
+		private final HandledScreen<?> screen;
+		private List<Candidate> candidates = List.of();
+		private int frames;
+		private int scroll;
+		private int x;
+		private int y;
+		private int visible;
+
+		Panel(HandledScreen<?> screen) {
+			this.screen = screen;
+		}
+
+		private boolean active() {
+			return LedgerConfig.get().craftingHelper && Ledger.plan() != null
+					&& screen.getScreenHandler() instanceof AbstractCraftingScreenHandler;
+		}
+
+		void render(DrawContext context, int mouseX, int mouseY) {
+			if (!active()) {
+				return;
+			}
+			if (frames++ % 10 == 0) {
+				candidates = find();
+			}
+			layout();
+			MinecraftClient client = MinecraftClient.getInstance();
+			TextRenderer font = client.textRenderer;
+			int height = 14 + Math.max(1, Math.min(visible, candidates.size())) * ROW + 4;
+			context.fill(x, y, x + WIDTH, y + height, 0xB0101010);
+			context.drawBorder(x, y, WIDTH, height, 0xFF5A4A30);
+			context.drawTextWithShadow(font, Text.translatable("resourceledger.craft.title"), x + 4, y + 3, 0xFFE0C070);
+			if (candidates.isEmpty()) {
+				context.drawTextWithShadow(font, Text.translatable("resourceledger.craft.nothing"), x + 4, y + 18, 0xFF909090);
+				return;
+			}
+			int hoveredIndex = -1;
+			for (int i = 0; i < visible && i + scroll < candidates.size(); i++) {
+				Candidate candidate = candidates.get(i + scroll);
+				int rowY = y + 14 + i * ROW;
+				boolean hovered = mouseX >= x && mouseX < x + WIDTH && mouseY >= rowY && mouseY < rowY + ROW;
+				if (hovered) {
+					context.fill(x + 1, rowY, x + WIDTH - 1, rowY + ROW, 0x40FFFFFF);
+					hoveredIndex = i + scroll;
+				}
+				context.drawItem(candidate.result(), x + 3, rowY + 1);
+				String need = "×" + candidate.need();
+				int needWidth = font.getWidth(need);
+				String name = font.trimToWidth(candidate.name(), WIDTH - 26 - needWidth - 4).getString();
+				context.drawTextWithShadow(font, name, x + 22, rowY + 5, candidate.onList() ? 0xFFFFFFFF : 0xFFB8C8FF);
+				context.drawTextWithShadow(font, need, x + WIDTH - 4 - needWidth, rowY + 5, 0xFFB0B0B0);
+			}
+			if (candidates.size() > visible) {
+				String more = (scroll + 1) + "-" + Math.min(candidates.size(), scroll + visible) + "/" + candidates.size();
+				context.drawTextWithShadow(font, more, x + WIDTH - 4 - font.getWidth(more), y + 3, 0xFF808080);
+			}
+			if (hoveredIndex >= 0) {
+				Candidate candidate = candidates.get(hoveredIndex);
+				context.drawTooltip(font, List.of(candidate.name(),
+						Text.translatable(candidate.onList() ? "resourceledger.craft.on_list" : "resourceledger.craft.on_the_way",
+								candidate.need()),
+						Text.translatable("resourceledger.craft.click")), mouseX, mouseY);
+			}
+		}
+
+		private void layout() {
+			HandledScreenAccessor accessor = (HandledScreenAccessor) screen;
+			int right = accessor.resourceledger$x() + accessor.resourceledger$backgroundWidth() + 4;
+			x = right + WIDTH <= screen.width - 2 ? right : accessor.resourceledger$x() - WIDTH - 4;
+			if (x < 2) {
+				x = 2;
+			}
+			y = accessor.resourceledger$y();
+			visible = Math.max(1, (screen.height - y - 22) / ROW);
+			scroll = Math.max(0, Math.min(scroll, candidates.size() - visible));
+		}
+
+		boolean click(double mouseX, double mouseY, int button) {
+			if (!active() || candidates.isEmpty() || button != 0) {
+				return false;
+			}
+			if (mouseX < x || mouseX >= x + WIDTH || mouseY < y + 14) {
+				return false;
+			}
+			int index = (int) ((mouseY - y - 14) / ROW) + scroll;
+			if (index < scroll || index >= Math.min(candidates.size(), scroll + visible)) {
+				return false;
+			}
+			MinecraftClient client = MinecraftClient.getInstance();
+			if (client.interactionManager == null) {
+				return false;
+			}
+			client.interactionManager.clickRecipe(screen.getScreenHandler().syncId,
+					candidates.get(index).entry().id(), Screen.hasShiftDown());
+			frames = 0;
+			return true;
+		}
+
+		boolean scroll(double mouseX, double mouseY, double amount) {
+			if (!active() || mouseX < x || mouseX >= x + WIDTH || mouseY < y) {
+				return false;
+			}
+			scroll = Math.max(0, Math.min(scroll - (int) Math.signum(amount), candidates.size() - visible));
+			return true;
+		}
+
+		/** What can be made now: wanted by the plan, unlocked in the book, fits the grid, ingredients at hand. */
+		private List<Candidate> find() {
+			MinecraftClient client = MinecraftClient.getInstance();
+			Planner.Plan plan = Ledger.plan();
+			if (plan == null || client.player == null || client.world == null
+					|| !(screen.getScreenHandler() instanceof AbstractCraftingScreenHandler handler)) {
+				return List.of();
+			}
+			Map<String, Double> needs = plan.craft();
+			Set<String> onList = new HashSet<>();
+			for (Planner.Line line : plan.lines()) {
+				if (!line.done()) {
+					onList.add(line.id());
+				}
+			}
+			RecipeFinder finder = new RecipeFinder();
+			client.player.getInventory().populateRecipeFinder(finder);
+			handler.populateRecipeFinder(finder);
+			ContextParameterMap context = SlotDisplayContexts.createParameters(client.world);
+			int width = handler.getWidth();
+			int height = handler.getHeight();
+			RecipeSet set = Ledger.recipes();
+
+			List<Candidate> out = new ArrayList<>();
+			Set<String> taken = new HashSet<>();
+			for (RecipeResultCollection collection : client.player.getRecipeBook().getOrderedResults()) {
+				for (RecipeDisplayEntry entry : collection.getAllRecipes()) {
+					RecipeDisplay display = entry.display();
+					if (!fits(display, width, height)) {
+						continue;
+					}
+					List<ItemStack> results = display.result().getStacks(context);
+					if (results.isEmpty()) {
+						continue;
+					}
+					ItemStack result = results.get(0);
+					String id = ItemNames.idOf(result);
+					Double need = needs.get(id);
+					if (need == null || need <= 1e-6 || taken.contains(id) || !entry.isCraftable(finder)) {
+						continue;
+					}
+					taken.add(id);
+					out.add(new Candidate(entry, result, id, ItemNames.display(id, set), Amounts.up(need),
+							onList.contains(id)));
+				}
+			}
+			out.sort(Comparator.comparing((Candidate candidate) -> !candidate.onList())
+					.thenComparing(Comparator.comparingLong(Candidate::need).reversed()));
+			return out;
+		}
+
+		private static boolean fits(RecipeDisplay display, int width, int height) {
+			if (display instanceof ShapedCraftingRecipeDisplay shaped) {
+				return shaped.width() <= width && shaped.height() <= height;
+			}
+			if (display instanceof ShapelessCraftingRecipeDisplay shapeless) {
+				return shapeless.ingredients().size() <= width * height;
+			}
+			return false;
+		}
+	}
+}

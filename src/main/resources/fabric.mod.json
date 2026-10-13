@@ -1,0 +1,43 @@
+{
+	"schemaVersion": 1,
+	"id": "resourceledger",
+	"version": "${version}",
+	"name": "Resource Ledger",
+	"description": "Keeps the material list of a build in view while gathering for it. Import a list from Litematica or paste one, mark the area with your storage chests, and every chest you open crosses off what is already there. See what is still missing, or everything that has to be gathered for it with vanilla recipes, your own, or those of the Reign server – and at a crafting table, make what is on the list in one click. Client side only.",
+	"authors": [
+		"Glam_Ardor"
+	],
+	"contact": {
+		"homepage": "https://codeberg.org/Glam_Ardor/resource-ledger",
+		"sources": "https://codeberg.org/Glam_Ardor/resource-ledger",
+		"issues": "https://codeberg.org/Glam_Ardor/resource-ledger/issues"
+	},
+	"license": "LGPL-3.0-or-later",
+	"icon": "assets/resourceledger/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.glamardor.resourceledger.ResourceLedgerClient"
+		],
+		"modmenu": [
+			"com.glamardor.resourceledger.compat.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "resourceledger.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"fabric-api": "*",
+		"minecraft": ">=1.21.8 <1.21.9",
+		"java": ">=21"
+	},
+	"suggests": {
+		"cloth-config": "*",
+		"modmenu": "*",
+		"litematica": "*"
+	}
+}
