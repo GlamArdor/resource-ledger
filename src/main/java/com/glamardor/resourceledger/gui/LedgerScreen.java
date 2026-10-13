@@ -161,12 +161,23 @@ public class LedgerScreen extends Screen {
 				Util.getOperatingSystem().open(Recipes.file(config.recipeMode == com.glamardor.resourceledger.config.RecipeMode.REIGN
 						? Recipes.REIGN_FILE : Recipes.CUSTOM_FILE).toFile()))
 				.tooltip(Tooltip.of(Text.translatable("resourceledger.screen.recipes.tooltip")))
-				.dimensions(center - 180, bottom, 118, 20).build());
+				.dimensions(center - 180, bottom, 88, 20).build());
 		addDrawableChild(ButtonWidget.builder(Text.translatable("resourceledger.screen.settings"),
 				button -> this.client.setScreen(ConfigScreenFactory.create(this)))
-				.dimensions(center - 58, bottom, 118, 20).build());
+				.dimensions(center - 89, bottom, 88, 20).build());
+		ButtonWidget hud = ButtonWidget.builder(hudLabel(), button -> {
+			config.hudEnabled = !config.hudEnabled;
+			LedgerConfig.save();
+			button.setMessage(hudLabel());
+		}).dimensions(center + 2, bottom, 88, 20).build();
+		hud.setTooltip(Tooltip.of(Text.translatable("resourceledger.screen.hud.tooltip")));
+		addDrawableChild(hud);
 		addDrawableChild(ButtonWidget.builder(ScreenTexts.DONE, button -> close())
-				.dimensions(center + 64, bottom, 116, 20).build());
+				.dimensions(center + 92, bottom, 88, 20).build());
+	}
+
+	private Text hudLabel() {
+		return Text.translatable("resourceledger.screen.hud", config.hudEnabled ? ScreenTexts.ON : ScreenTexts.OFF);
 	}
 
 	private Text listName() {

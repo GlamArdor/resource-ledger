@@ -151,5 +151,10 @@
 	"resourceledger.command.forgot": "Chest contents forgotten, they have to be opened again",
 	"resourceledger.command.reloaded": "Recipes and the list read again",
 	"resourceledger.command.mode": "Recipes: %s",
-	"resourceledger.command.imported": "List «%s» taken from Litematica: %s lines"
+	"resourceledger.command.imported": "List «%s» taken from Litematica: %s lines",
+
+	"resourceledger.hud.shown": "List on screen shown",
+	"resourceledger.hud.hidden": "List on screen hidden. Bring it back with the key from the controls (J by default) or /ledger hud",
+	"resourceledger.screen.hud": "On screen: %s",
+	"resourceledger.screen.hud.tooltip": "Show a short list over the game. Toggled quickly with a key (J by default) or /ledger hud"
 }

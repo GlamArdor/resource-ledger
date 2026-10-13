@@ -151,5 +151,10 @@
 	"resourceledger.command.forgot": "Содержимое сундуков забыто, их нужно открыть заново",
 	"resourceledger.command.reloaded": "Рецепты и список перечитаны",
 	"resourceledger.command.mode": "Рецепты: %s",
-	"resourceledger.command.imported": "Список «%s» взят из Litematica: %s позиций"
+	"resourceledger.command.imported": "Список «%s» взят из Litematica: %s позиций",
+
+	"resourceledger.hud.shown": "Список на экране показан",
+	"resourceledger.hud.hidden": "Список на экране скрыт. Вернуть – клавиша из управления (по умолчанию J) или /ledger hud",
+	"resourceledger.screen.hud": "На экране: %s",
+	"resourceledger.screen.hud.tooltip": "Показывать короткий список поверх игры. Быстро переключается клавишей (по умолчанию J) или командой /ledger hud"
 }

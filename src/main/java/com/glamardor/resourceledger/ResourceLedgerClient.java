@@ -59,10 +59,11 @@ public class ResourceLedgerClient implements ClientModInitializer {
 		ListStore.loadActive();
 		CraftingHelper.install();
 
-		openKey = key("open");
-		hudKey = key("hud");
-		viewKey = key("view");
-		cornerKey = key("corner");
+		openKey = key("open", GLFW.GLFW_KEY_UNKNOWN);
+		// J: free in vanilla, and the one key in reach that the usual mods leave alone.
+		hudKey = key("hud", GLFW.GLFW_KEY_J);
+		viewKey = key("view", GLFW.GLFW_KEY_UNKNOWN);
+		cornerKey = key("corner", GLFW.GLFW_KEY_UNKNOWN);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			LivePreview.tick(client);
@@ -101,9 +102,9 @@ public class ResourceLedgerClient implements ClientModInitializer {
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(commands()));
 	}
 
-	private static KeyBinding key(String name) {
+	private static KeyBinding key(String name, int fallback) {
 		return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.resourceledger." + name,
-				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, CATEGORY));
+				InputUtil.Type.KEYSYM, fallback, CATEGORY));
 	}
 
 	private static LiteralArgumentBuilder<FabricClientCommandSource> commands() {
@@ -185,10 +186,15 @@ public class ResourceLedgerClient implements ClientModInitializer {
 		return 1;
 	}
 
-	private static void toggleHud(MinecraftClient client) {
+	/** Shows or hides the list on the screen, and says which, since a hidden list is easy to forget. */
+	public static void toggleHud(MinecraftClient client) {
 		LedgerConfig config = LedgerConfig.get();
 		config.hudEnabled = !config.hudEnabled;
 		LedgerConfig.save();
+		if (client.player != null) {
+			client.player.sendMessage(Text.translatable(config.hudEnabled
+					? "resourceledger.hud.shown" : "resourceledger.hud.hidden"), true);
+		}
 	}
 
 	/**
