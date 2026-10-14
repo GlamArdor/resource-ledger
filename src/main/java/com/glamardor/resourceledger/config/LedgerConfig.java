@@ -69,10 +69,19 @@ public class LedgerConfig {
 	/** The frames of the areas themselves. */
 	public boolean outlineAreas = true;
 
-	// ── Crafting table ───────────────────────────────────────────────────────
+	// ── Crafting table, furnaces, stonecutter ────────────────────────────────
 
 	/** Next to the crafting table and the inventory, what from the list can be made right now. */
 	public boolean craftingHelper = true;
+
+	/** The same next to the furnace, the blast furnace and the smoker. */
+	public boolean furnaceHelper = true;
+
+	/** A furnace filled from the panel gets fuel from the inventory too, if it has too little. */
+	public boolean furnaceFuel = true;
+
+	/** The same next to the stonecutter. */
+	public boolean stonecutterHelper = true;
 
 	// ── Remembered between sessions ──────────────────────────────────────────
 

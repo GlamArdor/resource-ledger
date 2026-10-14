@@ -104,6 +104,12 @@ final class ClothConfigScreens {
 		ConfigCategory crafting = category(builder, "crafting");
 		crafting.addEntry(toggle(entries, "crafting_helper", config.craftingHelper, defaults.craftingHelper,
 				value -> config.craftingHelper = value));
+		crafting.addEntry(toggle(entries, "furnace_helper", config.furnaceHelper, defaults.furnaceHelper,
+				value -> config.furnaceHelper = value));
+		crafting.addEntry(toggle(entries, "furnace_fuel", config.furnaceFuel, defaults.furnaceFuel,
+				value -> config.furnaceFuel = value));
+		crafting.addEntry(toggle(entries, "stonecutter_helper", config.stonecutterHelper, defaults.stonecutterHelper,
+				value -> config.stonecutterHelper = value));
 
 		Screen built = ConfigScreenMarker.mark(builder.build());
 		LivePreview.start(built, LIVE);

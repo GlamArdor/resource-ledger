@@ -135,6 +135,9 @@ public class FallbackConfigScreen extends Screen {
 
 		Section crafting = new Section("crafting");
 		crafting.add(toggle("crafting_helper", () -> config.craftingHelper, value -> config.craftingHelper = value));
+		crafting.add(toggle("furnace_helper", () -> config.furnaceHelper, value -> config.furnaceHelper = value));
+		crafting.add(toggle("furnace_fuel", () -> config.furnaceFuel, value -> config.furnaceFuel = value));
+		crafting.add(toggle("stonecutter_helper", () -> config.stonecutterHelper, value -> config.stonecutterHelper = value));
 		crafting.flush();
 	}
 
