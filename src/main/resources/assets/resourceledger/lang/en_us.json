@@ -103,7 +103,7 @@
 	"resourceledger.craft.on_the_way": "Needed for the list: %s",
 	"resourceledger.craft.click": "Click to lay out %s crafts (makes %s)",
 	"resourceledger.craft.shift_click": "Shift+click for full stacks",
-	"resourceledger.craft.ctrl_click": "Ctrl+click to craft straight into the inventory",
+	"resourceledger.craft.ctrl_click": "Ctrl+click to craft what is missing straight into the inventory",
 	"resourceledger.craft.collect": "Finished items the list needs are taken out of an open furnace by themselves",
 	"resourceledger.craft.by_hand": "Not in the recipe book: laid out cell by cell. If the server does not know it, everything goes back and it is not offered again",
 	"resourceledger.craft.rejected": "This server has no such recipe: %s. Not offered again",

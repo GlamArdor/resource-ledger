@@ -15,7 +15,14 @@ class GridRecipesTest {
 
 	private static GridRecipes load() throws Exception {
 		Path jar = Path.of(System.getProperty("ledger.clientJar"));
-		FileSystem zip = FileSystems.newFileSystem(URI.create("jar:" + jar.toUri()), Map.of());
+		URI uri = URI.create("jar:" + jar.toUri());
+		FileSystem zip;
+		try {
+			zip = FileSystems.newFileSystem(uri, Map.of());
+		} catch (java.nio.file.FileSystemAlreadyExistsException opened) {
+			// The other test class in this run opened the jar already.
+			zip = FileSystems.getFileSystem(uri);
+		}
 		Path root = zip.getPath("/");
 		return GridRecipes.load(root, GameRecipes.load(root));
 	}

@@ -732,8 +732,10 @@ public final class CraftingHelper {
 			Candidate candidate = candidates.get(index);
 			ScreenHandler handler = screen.getScreenHandler();
 			int sync = handler.syncId;
-			boolean all = Screen.hasShiftDown();
 			boolean take = Screen.hasControlDown() && station != Station.FURNACE;
+			// Crafting straight away cannot be undone, so it is only ever for what is missing: a
+			// stray Shift must not turn it into a stack of things nobody asked for.
+			boolean all = Screen.hasShiftDown() && !take;
 			pendingTake = -1;
 			checking = null;
 			if (candidate.layout() != null && handler instanceof AbstractCraftingScreenHandler grid) {

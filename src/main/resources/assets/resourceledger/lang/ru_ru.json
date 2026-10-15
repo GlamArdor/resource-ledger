@@ -103,7 +103,7 @@
 	"resourceledger.craft.on_the_way": "Нужно для списка: %s",
 	"resourceledger.craft.click": "Клик – выложить на %s раз (выйдет %s шт.)",
 	"resourceledger.craft.shift_click": "Shift+клик – на все стаки",
-	"resourceledger.craft.ctrl_click": "Ctrl+клик – сразу скрафтить и забрать в инвентарь",
+	"resourceledger.craft.ctrl_click": "Ctrl+клик – сразу скрафтить недостающее и забрать в инвентарь",
 	"resourceledger.craft.collect": "Готовое для списка само забирается из печи, пока она открыта",
 	"resourceledger.craft.by_hand": "Рецепта нет в книге – разложу по клеткам. Если сервер его не знает, верну всё в инвентарь и больше не предложу",
 	"resourceledger.craft.rejected": "На этом сервере нет такого рецепта: %s. Больше не предложу",
