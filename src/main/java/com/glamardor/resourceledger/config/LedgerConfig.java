@@ -80,6 +80,9 @@ public class LedgerConfig {
 	/** A furnace filled from the panel gets fuel from the inventory too, if it has too little. */
 	public boolean furnaceFuel = true;
 
+	/** An open furnace hands what it has finished straight to the inventory, if the list wants it. */
+	public boolean furnaceCollect = true;
+
 	/** The same next to the stonecutter. */
 	public boolean stonecutterHelper = true;
 

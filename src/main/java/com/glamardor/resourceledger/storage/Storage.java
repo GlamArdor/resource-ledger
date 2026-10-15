@@ -1,12 +1,15 @@
 package com.glamardor.resourceledger.storage;
 
 import com.glamardor.resourceledger.ResourceLedger;
+import com.glamardor.resourceledger.Ledger;
 import com.glamardor.resourceledger.config.LedgerConfig;
+import com.glamardor.resourceledger.core.RecipeSet;
 import com.glamardor.resourceledger.data.ItemNames;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.block.entity.BarrelBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
@@ -21,6 +24,7 @@ import net.minecraft.component.type.BundleContentsComponent;
 import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.screen.AbstractFurnaceScreenHandler;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ShulkerBoxScreenHandler;
@@ -51,6 +55,10 @@ import java.util.Set;
  * what it was shown: every time a chest, barrel or shulker box is opened, its contents are written
  * down, and they stay written down – per server and world, across restarts – until it is opened
  * again. The chests in an area that have never been opened are what the red frames are for.
+ *
+ * <p>Furnaces, blast furnaces and smokers are remembered too, wherever they stand, since what is put
+ * in to smelt left the chests and the inventory and would otherwise be counted nowhere. What is in
+ * the input slot is counted as what it turns into: it will be that by the time anyone looks.
  */
 public final class Storage {
 
@@ -58,6 +66,8 @@ public final class Storage {
 	public static final class Snapshot {
 		public Map<String, Long> items = new HashMap<>();
 		public long time;
+		/** A furnace: counted wherever it is, not only inside the areas. */
+		public boolean furnace;
 	}
 
 	/** A box of blocks in one dimension, both corners included. */
@@ -186,15 +196,18 @@ public final class Storage {
 
 	/** Writes the contents of the open container down, every tick it is open, so taking and putting counts. */
 	private static void readOpenContainer(MinecraftClient client, ScreenHandler handler) {
-		if (!(handler instanceof GenericContainerScreenHandler) && !(handler instanceof ShulkerBoxScreenHandler)) {
+		boolean furnace = handler instanceof AbstractFurnaceScreenHandler;
+		if (!(handler instanceof GenericContainerScreenHandler) && !(handler instanceof ShulkerBoxScreenHandler)
+				&& !furnace) {
 			return;
 		}
 		ClientWorld world = client.world;
 		if (handler != openedHandler) {
 			// A new screen belongs to the block clicked just before it, if that was a container.
 			// Anything else – an ender chest, a plugin's menu – is not a chest in the area.
+			BlockEntity used = lastUsed == null ? null : world.getBlockEntity(lastUsed);
 			if (lastUsed == null || ticks - lastUsedTick > OPEN_WINDOW_TICKS
-					|| !isContainer(world.getBlockEntity(lastUsed))) {
+					|| !(furnace ? used instanceof AbstractFurnaceBlockEntity : isContainer(used))) {
 				return;
 			}
 			openedHandler = handler;
@@ -206,21 +219,49 @@ public final class Storage {
 			return;
 		}
 		Map<String, Long> items = new HashMap<>();
-		boolean nested = LedgerConfig.get().countNested;
-		for (Slot slot : handler.slots) {
-			if (slot.inventory instanceof PlayerInventory) {
-				continue;
+		if (furnace) {
+			countFurnace(handler, items);
+		} else {
+			boolean nested = LedgerConfig.get().countNested;
+			for (Slot slot : handler.slots) {
+				if (slot.inventory instanceof PlayerInventory) {
+					continue;
+				}
+				count(slot.getStack(), items, nested);
 			}
-			count(slot.getStack(), items, nested);
 		}
 		String key = key(dimension(), canonical(world, pos));
 		Snapshot old = saved.containers.get(key);
-		if (old == null || !old.items.equals(items)) {
+		if (furnace && items.isEmpty()) {
+			// An empty furnace is not worth remembering, and the file would fill up with every one ever used.
+			if (old != null) {
+				saved.containers.remove(key);
+				markDirty();
+			}
+			return;
+		}
+		if (old == null || !old.items.equals(items) || old.furnace != furnace) {
 			Snapshot snapshot = new Snapshot();
 			snapshot.items = items;
 			snapshot.time = System.currentTimeMillis();
+			snapshot.furnace = furnace;
 			saved.containers.put(key, snapshot);
 			markDirty();
+		}
+	}
+
+	/** The output as it is, the input as what it smelts into; the fuel is going to be burnt and does not count. */
+	private static void countFurnace(ScreenHandler handler, Map<String, Long> items) {
+		ItemStack input = handler.getSlot(0).getStack();
+		ItemStack output = handler.getSlot(2).getStack();
+		if (!output.isEmpty()) {
+			items.merge(ItemNames.idOf(output), (long) output.getCount(), Long::sum);
+		}
+		if (!input.isEmpty()) {
+			String id = ItemNames.idOf(input);
+			RecipeSet recipes = Ledger.recipes();
+			String result = recipes == null ? null : recipes.smeltingResult(id);
+			items.merge(result != null ? result : id, (long) input.getCount(), Long::sum);
 		}
 	}
 
@@ -341,10 +382,39 @@ public final class Storage {
 				}
 			}
 		}
+		forgetGoneFurnaces(world, dimension);
 		boolean before = !found.equals(out);
 		found = List.copyOf(out);
 		if (before) {
 			revision++;
+		}
+	}
+
+	/** A remembered furnace whose chunk is loaded but which is no longer there was broken. */
+	private static void forgetGoneFurnaces(ClientWorld world, String dimension) {
+		String prefix = dimension + "|";
+		boolean removed = saved.containers.entrySet().removeIf(entry -> {
+			if (!entry.getValue().furnace || !entry.getKey().startsWith(prefix)) {
+				return false;
+			}
+			String[] xyz = entry.getKey().substring(prefix.length()).split(",");
+			if (xyz.length != 3) {
+				return true;
+			}
+			BlockPos pos;
+			try {
+				pos = new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
+			} catch (NumberFormatException error) {
+				return true;
+			}
+			if (!world.getChunkManager().isChunkLoaded(ChunkSectionPos.getSectionCoord(pos.getX()),
+					ChunkSectionPos.getSectionCoord(pos.getZ()))) {
+				return false;
+			}
+			return !(world.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity);
+		});
+		if (removed) {
+			markDirty();
 		}
 	}
 
@@ -379,10 +449,16 @@ public final class Storage {
 				continue;
 			}
 			Snapshot snapshot = saved.containers.get(key(dimension, container.key()));
-			if (snapshot != null) {
+			if (snapshot != null && !snapshot.furnace) {
 				snapshot.items.forEach((id, count) -> out.merge(id, count, Long::sum));
 			}
 		}
+		String prefix = dimension + "|";
+		saved.containers.forEach((key, snapshot) -> {
+			if (snapshot.furnace && key.startsWith(prefix)) {
+				snapshot.items.forEach((id, count) -> out.merge(id, count, Long::sum));
+			}
+		});
 		if (LedgerConfig.get().countInventory && client.player != null) {
 			boolean nested = LedgerConfig.get().countNested;
 			PlayerInventory inventory = client.player.getInventory();

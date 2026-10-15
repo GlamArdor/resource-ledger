@@ -26,6 +26,8 @@ public final class RecipeSet {
 	private final Map<String, String> names = new HashMap<>();
 	private final Map<String, String> icons = new HashMap<>();
 	private final Map<String, List<String>> flat = new HashMap<>();
+	/** Smelting input to what comes out, filled the first time it is asked for. */
+	private Map<String, String> smelted;
 	private int anonymous;
 
 	public RecipeSet copy() {
@@ -44,11 +46,13 @@ public final class RecipeSet {
 
 	public void add(Recipe recipe) {
 		byOutput.computeIfAbsent(recipe.output(), key -> new ArrayList<>()).add(recipe);
+		smelted = null;
 	}
 
 	/** Drops every way of making {@code output}, which is what a recipe file overriding it starts with. */
 	public void removeAll(String output) {
 		byOutput.remove(output);
+		smelted = null;
 	}
 
 	public List<Recipe> recipesFor(String output) {
@@ -59,12 +63,37 @@ public final class RecipeSet {
 		return byOutput.keySet();
 	}
 
+	/** What a furnace turns {@code input} into, or null if it does not smelt. */
+	public String smeltingResult(String input) {
+		if (smelted == null) {
+			Map<String, String> map = new HashMap<>();
+			for (List<Recipe> recipes : byOutput.values()) {
+				for (Recipe recipe : recipes) {
+					if (recipe.kind() != Recipe.Kind.SMELTING || recipe.inputs().size() != 1) {
+						continue;
+					}
+					String from = recipe.inputs().keySet().iterator().next();
+					if (isGroup(from)) {
+						for (String member : members(from)) {
+							map.putIfAbsent(member, recipe.output());
+						}
+					} else {
+						map.putIfAbsent(from, recipe.output());
+					}
+				}
+			}
+			smelted = map;
+		}
+		return smelted.get(input);
+	}
+
 	// ---- groups -------------------------------------------------------------------------------
 
 	/** @param id with the leading {@code #} */
 	public void defineGroup(String id, Collection<String> values) {
 		groups.put(id, new ArrayList<>(values));
 		flat.clear();
+		smelted = null;
 	}
 
 	/** Gives an unnamed list of alternatives (a recipe slot that takes any of several items) an id. */

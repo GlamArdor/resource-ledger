@@ -94,6 +94,14 @@ public final class CraftingHelper {
 	 * how much went in is known only after it has answered.
 	 */
 	private static int pendingFuel = -1;
+	/**
+	 * A result slot to shift-click once something shows up in it, for Ctrl+click: the slot fills only
+	 * after the server has laid the recipe out and said so.
+	 */
+	private static int pendingTake = -1;
+	private static int pendingTakeDelay;
+	private static int pendingTakeWait;
+	private static int collectTicks;
 
 	private CraftingHelper() {
 	}
@@ -159,13 +167,15 @@ public final class CraftingHelper {
 	}
 
 	private static void tick(MinecraftClient client) {
-		if (pendingLeft <= 0 && pendingFuel < 0) {
+		collectFromFurnace(client);
+		if (pendingLeft <= 0 && pendingFuel < 0 && pendingTake < 0) {
 			return;
 		}
 		if (!(client.currentScreen instanceof HandledScreen<?> open) || client.interactionManager == null
 				|| open.getScreenHandler().syncId != pendingSync) {
 			pendingLeft = 0;
 			pendingFuel = -1;
+			pendingTake = -1;
 			return;
 		}
 		if (pendingLeft > 0) {
@@ -177,10 +187,50 @@ public final class CraftingHelper {
 			pendingFuel--;
 			return;
 		}
-		pendingFuel = -1;
-		if (open.getScreenHandler() instanceof AbstractFurnaceScreenHandler furnace) {
-			addFuel(client, furnace);
+		if (pendingFuel == 0) {
+			pendingFuel = -1;
+			if (open.getScreenHandler() instanceof AbstractFurnaceScreenHandler furnace) {
+				addFuel(client, furnace);
+			}
 		}
+		if (pendingTake >= 0) {
+			if (pendingTakeDelay > 0) {
+				pendingTakeDelay--;
+				return;
+			}
+			ScreenHandler handler = open.getScreenHandler();
+			if (handler.getCursorStack().isEmpty() && pendingTake < handler.slots.size()
+					&& handler.getSlot(pendingTake).hasStack()) {
+				click(client, handler, pendingTake, 0, SlotActionType.QUICK_MOVE);
+				pendingTake = -1;
+			} else if (--pendingTakeWait <= 0) {
+				pendingTake = -1;
+			}
+		}
+	}
+
+	/**
+	 * Takes what a furnace has finished into the inventory, if the list wants it. Only that: a
+	 * furnace shared with others keeps the rest of what is in it.
+	 */
+	private static void collectFromFurnace(MinecraftClient client) {
+		if (++collectTicks % 10 != 0 || !LedgerConfig.get().furnaceCollect || client.interactionManager == null
+				|| !(client.currentScreen instanceof HandledScreen<?> open)
+				|| !(open.getScreenHandler() instanceof AbstractFurnaceScreenHandler handler)
+				|| !handler.getCursorStack().isEmpty() || Ledger.plan() == null) {
+			return;
+		}
+		ItemStack output = handler.getSlot(FURNACE_OUTPUT).getStack();
+		if (!output.isEmpty() && wantedIds().contains(ItemNames.idOf(output))) {
+			click(client, handler, FURNACE_OUTPUT, 0, SlotActionType.QUICK_MOVE);
+		}
+	}
+
+	private static void takeLater(int sync, int slot, int delay) {
+		pendingSync = sync;
+		pendingTake = slot;
+		pendingTakeDelay = delay;
+		pendingTakeWait = 40;
 	}
 
 	/**
@@ -470,10 +520,14 @@ public final class CraftingHelper {
 				case GRID -> {
 					lines.add(Text.translatable("resourceledger.craft.click", crafts, crafts * candidate.perCraft()));
 					lines.add(Text.translatable("resourceledger.craft.shift_click"));
+					lines.add(Text.translatable("resourceledger.craft.ctrl_click"));
 				}
 				case FURNACE -> {
 					lines.add(Text.translatable("resourceledger.craft.click.furnace", crafts, crafts * candidate.perCraft()));
 					lines.add(Text.translatable("resourceledger.craft.shift_click.furnace"));
+					if (LedgerConfig.get().furnaceCollect) {
+						lines.add(Text.translatable("resourceledger.craft.collect").formatted(net.minecraft.util.Formatting.GRAY));
+					}
 					if (LedgerConfig.get().furnaceFuel) {
 						lines.add(Text.translatable("resourceledger.craft.fuel").formatted(net.minecraft.util.Formatting.GRAY));
 					}
@@ -484,6 +538,7 @@ public final class CraftingHelper {
 							ItemNames.display(inputId, Ledger.recipes()), candidate.inputHave()));
 					lines.add(Text.translatable("resourceledger.craft.click.stonecutter", crafts, crafts * candidate.perCraft()));
 					lines.add(Text.translatable("resourceledger.craft.shift_click.stonecutter"));
+					lines.add(Text.translatable("resourceledger.craft.ctrl_click"));
 				}
 			}
 			return lines;
@@ -520,10 +575,15 @@ public final class CraftingHelper {
 			ScreenHandler handler = screen.getScreenHandler();
 			int sync = handler.syncId;
 			boolean all = Screen.hasShiftDown();
+			boolean take = Screen.hasControlDown() && station != Station.FURNACE;
+			pendingTake = -1;
 			if (handler instanceof StonecutterScreenHandler cutter) {
 				pendingLeft = 0;
 				pendingFuel = -1;
 				cut(client, cutter, candidate, all);
+				if (take) {
+					takeLater(sync, StonecutterScreenHandler.OUTPUT_ID, 1);
+				}
 			} else if (all) {
 				pendingLeft = 0;
 				client.interactionManager.clickRecipe(sync, candidate.entry().id(), true);
@@ -535,6 +595,10 @@ public final class CraftingHelper {
 				pendingRecipe = candidate.entry().id();
 				pendingLeft = crafts(candidate) - 1;
 				pendingFuel = station == Station.FURNACE ? 3 : -1;
+			}
+			if (take && station == Station.GRID) {
+				// The crafting result is slot 0 at the table and in the inventory alike.
+				takeLater(sync, 0, 3);
 			}
 			frames = 0;
 			return true;
@@ -582,18 +646,8 @@ public final class CraftingHelper {
 			Set<RecipeBookCategory> furnaceCategories = furnaceCategories(handler.getCategory());
 			RecipeSet set = Ledger.recipes();
 
-			// What the furnace already has in hand counts against the need, or every look into it
-			// would offer the same sand again.
-			Map<String, Long> inFurnace = new HashMap<>();
-			boolean furnaceScreen = handler instanceof AbstractFurnaceScreenHandler;
-			ItemStack furnaceInput = furnaceScreen ? handler.getSlot(FURNACE_INPUT).getStack() : ItemStack.EMPTY;
-			if (furnaceScreen) {
-				ItemStack output = handler.getSlot(FURNACE_OUTPUT).getStack();
-				if (!output.isEmpty()) {
-					inFurnace.merge(ItemNames.idOf(output), (long) output.getCount(), Long::sum);
-				}
-			}
-
+			// What a furnace already has in hand needs no subtracting here: every furnace looked into
+			// is part of the stock (see Storage), so the plan has already taken it off.
 			Map<String, Candidate> found = new LinkedHashMap<>();
 			for (RecipeResultCollection collection : client.player.getRecipeBook().getOrderedResults()) {
 				for (RecipeDisplayEntry entry : collection.getAllRecipes()) {
@@ -607,11 +661,6 @@ public final class CraftingHelper {
 					}
 					ItemStack result = results.get(0);
 					String id = ItemNames.idOf(result);
-					if (!furnaceInput.isEmpty() && display instanceof FurnaceRecipeDisplay furnace
-							&& furnace.ingredient().getStacks(context).stream()
-									.anyMatch(stack -> ItemStack.areItemsEqual(stack, furnaceInput))) {
-						inFurnace.merge(id, (long) furnaceInput.getCount() * Math.max(1, result.getCount()), Long::sum);
-					}
 					Double need = needs.get(id);
 					if (need == null || need <= 1e-6 || found.containsKey(id) || !entry.isCraftable(finder)) {
 						continue;
@@ -620,15 +669,7 @@ public final class CraftingHelper {
 							onList.contains(id), Math.max(1, result.getCount()), ItemStack.EMPTY, 0));
 				}
 			}
-			List<Candidate> out = new ArrayList<>();
-			for (Candidate candidate : found.values()) {
-				long left = candidate.need() - inFurnace.getOrDefault(candidate.id(), 0L);
-				if (left > 0) {
-					out.add(new Candidate(candidate.entry(), candidate.result(), candidate.id(), candidate.name(), left,
-							candidate.onList(), candidate.perCraft(), candidate.input(), candidate.inputHave()));
-				}
-			}
-			return out;
+			return new ArrayList<>(found.values());
 		}
 
 		/**

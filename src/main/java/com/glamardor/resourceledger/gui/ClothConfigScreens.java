@@ -108,6 +108,8 @@ final class ClothConfigScreens {
 				value -> config.furnaceHelper = value));
 		crafting.addEntry(toggle(entries, "furnace_fuel", config.furnaceFuel, defaults.furnaceFuel,
 				value -> config.furnaceFuel = value));
+		crafting.addEntry(toggle(entries, "furnace_collect", config.furnaceCollect, defaults.furnaceCollect,
+				value -> config.furnaceCollect = value));
 		crafting.addEntry(toggle(entries, "stonecutter_helper", config.stonecutterHelper, defaults.stonecutterHelper,
 				value -> config.stonecutterHelper = value));
 
