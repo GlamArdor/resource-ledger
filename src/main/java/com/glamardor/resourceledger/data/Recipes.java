@@ -3,6 +3,7 @@ package com.glamardor.resourceledger.data;
 import com.glamardor.resourceledger.ResourceLedger;
 import com.glamardor.resourceledger.config.RecipeMode;
 import com.glamardor.resourceledger.core.GameRecipes;
+import com.glamardor.resourceledger.core.GridRecipes;
 import com.glamardor.resourceledger.core.Recipe;
 import com.glamardor.resourceledger.core.RecipeFile;
 import com.glamardor.resourceledger.core.RecipeSet;
@@ -95,6 +96,26 @@ public final class Recipes {
 	public static void ensureFiles() {
 		read(CUSTOM_FILE, RecipeFile.defaultCustom());
 		read(REIGN_FILE, RecipeFile.defaultReign());
+	}
+
+	@Nullable
+	private static GridRecipes grid;
+
+	/** The vanilla crafting recipes with their layout, for laying out what the book has not unlocked. */
+	public static GridRecipes grid() {
+		if (grid == null) {
+			Path root = GameFiles.rootWith("data/minecraft/recipe");
+			GridRecipes loaded = null;
+			if (root != null) {
+				try {
+					loaded = GridRecipes.load(root, vanilla());
+				} catch (Exception error) {
+					ResourceLedger.LOGGER.error("the game's recipe layouts could not be read", error);
+				}
+			}
+			grid = loaded != null ? loaded : GridRecipes.empty();
+		}
+		return grid;
 	}
 
 	private static RecipeSet vanilla() {

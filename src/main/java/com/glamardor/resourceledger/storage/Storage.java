@@ -129,6 +129,11 @@ public final class Storage {
 	private Storage() {
 	}
 
+	/** Which server or world this is, for anything else remembered per server. Empty outside a world. */
+	public static String worldKey() {
+		return worldKey;
+	}
+
 	/** Goes up whenever anything that changes the counts changes. */
 	public static long revision() {
 		return revision;

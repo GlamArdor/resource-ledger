@@ -2,10 +2,13 @@ package com.glamardor.resourceledger.gui;
 
 import com.glamardor.resourceledger.Ledger;
 import com.glamardor.resourceledger.config.LedgerConfig;
+import com.glamardor.resourceledger.core.GridRecipes;
 import com.glamardor.resourceledger.core.Planner;
 import com.glamardor.resourceledger.core.Recipe;
 import com.glamardor.resourceledger.core.RecipeSet;
 import com.glamardor.resourceledger.data.ItemNames;
+import com.glamardor.resourceledger.data.Recipes;
+import com.glamardor.resourceledger.data.RejectedRecipes;
 import com.glamardor.resourceledger.mixin.HandledScreenAccessor;
 import com.glamardor.resourceledger.ResourceLedgerClient;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -21,6 +24,7 @@ import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.screen.ingame.StonecutterScreen;
 import net.minecraft.client.gui.screen.recipebook.RecipeResultCollection;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.recipe.RecipeDisplayEntry;
 import net.minecraft.recipe.RecipeFinder;
@@ -51,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Next to the crafting table, the inventory, the furnaces and the stonecutter: what on the list, or
@@ -60,6 +65,11 @@ import java.util.Set;
  * request, so the server does the moving exactly as when the recipe is picked in the book – nothing
  * happens that the server would not do for a vanilla player. The flip side is the same as the
  * book's: only recipes the book has unlocked can be placed, and only those are offered.
+ *
+ * <p>A vanilla crafting recipe the book has not unlocked is laid out cell by cell with ordinary slot
+ * clicks instead. The mod knows those recipes from the game jar, not from the server, so the server
+ * may not have them: after laying one out the result slot is watched, and if the server shows nothing
+ * the ingredients go back and the recipe is never offered on that server again.
  *
  * <p>The stonecutter has no book, but it does not need one: the server sends every stonecutter recipe
  * to the client so the screen can list them. There the input is moved with ordinary slot clicks and
@@ -77,8 +87,6 @@ public final class CraftingHelper {
 	private static final int FURNACE_INPUT = 0;
 	private static final int FURNACE_FUEL = 1;
 	private static final int FURNACE_OUTPUT = 2;
-	private static final int FURNACE_FIRST_PLAYER_SLOT = 3;
-	private static final int CUTTER_FIRST_PLAYER_SLOT = 2;
 
 	/**
 	 * Crafts still to be added one at a time. The game's request knows only "one craft" and "as
@@ -102,6 +110,12 @@ public final class CraftingHelper {
 	private static int pendingTakeDelay;
 	private static int pendingTakeWait;
 	private static int collectTicks;
+	/** A recipe laid out by hand, waiting for the server to show its result, or null. */
+	private static GridRecipes.Layout checking;
+	private static int checkWait;
+	private static boolean checkTake;
+	/** Ticks the server gets to show the result of a hand-laid recipe before it counts as not there. */
+	private static final int CHECK_TICKS = 40;
 
 	private CraftingHelper() {
 	}
@@ -168,7 +182,7 @@ public final class CraftingHelper {
 
 	private static void tick(MinecraftClient client) {
 		collectFromFurnace(client);
-		if (pendingLeft <= 0 && pendingFuel < 0 && pendingTake < 0) {
+		if (pendingLeft <= 0 && pendingFuel < 0 && pendingTake < 0 && checking == null) {
 			return;
 		}
 		if (!(client.currentScreen instanceof HandledScreen<?> open) || client.interactionManager == null
@@ -176,6 +190,11 @@ public final class CraftingHelper {
 			pendingLeft = 0;
 			pendingFuel = -1;
 			pendingTake = -1;
+			checking = null;
+			return;
+		}
+		if (checking != null) {
+			check(client, open.getScreenHandler());
 			return;
 		}
 		if (pendingLeft > 0) {
@@ -223,6 +242,33 @@ public final class CraftingHelper {
 		ItemStack output = handler.getSlot(FURNACE_OUTPUT).getStack();
 		if (!output.isEmpty() && wantedIds().contains(ItemNames.idOf(output))) {
 			click(client, handler, FURNACE_OUTPUT, 0, SlotActionType.QUICK_MOVE);
+		}
+	}
+
+	/**
+	 * Watches the result slot after a hand-laid recipe. The client never works a crafting result out
+	 * itself, so whatever shows up there came from the server.
+	 */
+	private static void check(MinecraftClient client, ScreenHandler handler) {
+		GridRecipes.Layout layout = checking;
+		ItemStack result = handler.getSlot(0).getStack();
+		if (!result.isEmpty() && layout.output().equals(ItemNames.idOf(result))) {
+			checking = null;
+			if (checkTake && handler.getCursorStack().isEmpty()) {
+				click(client, handler, 0, 0, SlotActionType.QUICK_MOVE);
+			}
+			return;
+		}
+		if (result.isEmpty() && --checkWait > 0) {
+			return;
+		}
+		// Nothing, or something else: this server makes it differently or not at all.
+		checking = null;
+		RejectedRecipes.reject(layout.name());
+		clearGrid(client, handler);
+		if (client.player != null) {
+			client.player.sendMessage(Text.translatable("resourceledger.craft.rejected",
+					ItemNames.display(layout.output(), Ledger.recipes())), true);
 		}
 	}
 
@@ -281,9 +327,10 @@ public final class CraftingHelper {
 	 * @param entry     the recipe book entry, at the crafting table and the furnaces
 	 * @param input     what goes into the stonecutter, empty elsewhere
 	 * @param inputHave how much of {@code input} there is, inventory and input slot together
+	 * @param layout    a vanilla recipe the book does not have, to lay out cell by cell; null otherwise
 	 */
 	private record Candidate(RecipeDisplayEntry entry, ItemStack result, String id, Text name, long need,
-			boolean onList, int perCraft, ItemStack input, int inputHave) {
+			boolean onList, int perCraft, ItemStack input, int inputHave, GridRecipes.Layout layout) {
 	}
 
 	private static void click(MinecraftClient client, ScreenHandler handler, int slot, int button, SlotActionType action) {
@@ -295,12 +342,12 @@ public final class CraftingHelper {
 	 * dropped in one click, the last part one item a right click, and whatever is left on the cursor
 	 * put back where it came from. The same clicks a player would make.
 	 */
-	private static int move(MinecraftClient client, ScreenHandler handler, ItemStack item, int firstPlayerSlot,
+	private static int move(MinecraftClient client, ScreenHandler handler, Predicate<ItemStack> item,
 			int target, int amount) {
 		int moved = 0;
-		for (int index = firstPlayerSlot; index < handler.slots.size() && moved < amount; index++) {
+		for (int index = 0; index < handler.slots.size() && moved < amount; index++) {
 			ItemStack stack = handler.getSlot(index).getStack();
-			if (stack.isEmpty() || !ItemStack.areItemsAndComponentsEqual(stack, item)) {
+			if (!isCarried(handler.getSlot(index)) || stack.isEmpty() || !item.test(stack)) {
 				continue;
 			}
 			int count = stack.getCount();
@@ -323,6 +370,114 @@ public final class CraftingHelper {
 		return moved;
 	}
 
+	/** The player's own inventory and hotbar; not the armour, not the offhand. */
+	private static boolean isCarried(Slot slot) {
+		return slot.inventory instanceof PlayerInventory && slot.getIndex() < PlayerInventory.MAIN_SIZE;
+	}
+
+	private static Predicate<ItemStack> same(ItemStack item) {
+		return stack -> ItemStack.areItemsAndComponentsEqual(stack, item);
+	}
+
+	// ---- laying out by hand ----------------------------------------------------------------------
+
+	/** How much of each item is carried, by id; only plain stacks, so a renamed sword stays out of it. */
+	private static Map<String, Integer> carried(ScreenHandler handler) {
+		Map<String, Integer> out = new HashMap<>();
+		for (Slot slot : handler.slots) {
+			ItemStack stack = slot.getStack();
+			if (isCarried(slot) && !stack.isEmpty() && isPlain(stack)) {
+				out.merge(ItemNames.idOf(stack), stack.getCount(), Integer::sum);
+			}
+		}
+		return out;
+	}
+
+	private static boolean isPlain(ItemStack stack) {
+		return stack.getComponentChanges().isEmpty();
+	}
+
+	/**
+	 * Which item goes into each cell for {@code crafts} crafts, or null if the inventory does not
+	 * have it: each cell takes the most plentiful item it accepts that is still left.
+	 */
+	private static List<String> assign(GridRecipes.Layout layout, Map<String, Integer> carried, int crafts) {
+		Map<String, Integer> left = new HashMap<>(carried);
+		List<String> out = new ArrayList<>();
+		for (List<String> cell : layout.cells()) {
+			if (cell.isEmpty()) {
+				out.add(null);
+				continue;
+			}
+			String best = null;
+			int bestCount = 0;
+			for (String item : cell) {
+				int count = left.getOrDefault(item, 0);
+				if (count >= crafts && count > bestCount && ItemNames.stackSize(item) >= crafts) {
+					best = item;
+					bestCount = count;
+				}
+			}
+			if (best == null) {
+				return null;
+			}
+			left.put(best, bestCount - crafts);
+			out.add(best);
+		}
+		return out;
+	}
+
+	/** Everything on the crafting grid back into the inventory. False if something would not fit. */
+	private static boolean clearGrid(MinecraftClient client, ScreenHandler handler) {
+		if (!(handler instanceof AbstractCraftingScreenHandler grid)) {
+			return false;
+		}
+		int cells = grid.getWidth() * grid.getHeight();
+		for (int slot = 1; slot <= cells; slot++) {
+			if (handler.getSlot(slot).hasStack()) {
+				click(client, handler, slot, 0, SlotActionType.QUICK_MOVE);
+				if (handler.getSlot(slot).hasStack()) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Clears the grid, lays the recipe out for as many crafts as asked and can be, and starts watching. */
+	private static void layOut(MinecraftClient client, AbstractCraftingScreenHandler handler, Candidate candidate,
+			boolean all, boolean take) {
+		GridRecipes.Layout layout = candidate.layout();
+		if (!handler.getCursorStack().isEmpty() || !clearGrid(client, handler)) {
+			return;
+		}
+		Map<String, Integer> carried = carried(handler);
+		List<String> cells = null;
+		int crafts = all ? MAX_CRAFTS : crafts(candidate);
+		for (; crafts >= 1; crafts--) {
+			cells = assign(layout, carried, crafts);
+			if (cells != null) {
+				break;
+			}
+		}
+		if (cells == null) {
+			return;
+		}
+		int width = handler.getWidth();
+		for (int cell = 0; cell < cells.size(); cell++) {
+			String item = cells.get(cell);
+			if (item == null) {
+				continue;
+			}
+			int slot = layout.shaped() ? 1 + (cell / layout.width()) * width + cell % layout.width() : 1 + cell;
+			move(client, handler, stack -> isPlain(stack) && item.equals(ItemNames.idOf(stack)), slot, crafts);
+		}
+		checking = layout;
+		checkWait = CHECK_TICKS;
+		checkTake = take;
+		pendingSync = handler.syncId;
+	}
+
 	// ---- the stonecutter -------------------------------------------------------------------------
 
 	/** Puts the input in and picks the recipe; the result is then taken out as usual. */
@@ -341,7 +496,7 @@ public final class CraftingHelper {
 		int want = Math.min(limit, all ? limit : crafts(candidate));
 		int have = input.getStack().getCount();
 		if (want > have) {
-			move(client, handler, candidate.input(), CUTTER_FIRST_PLAYER_SLOT, StonecutterScreenHandler.INPUT_ID,
+			move(client, handler, same(candidate.input()), StonecutterScreenHandler.INPUT_ID,
 					want - have);
 		}
 		if (!input.hasStack()) {
@@ -390,7 +545,7 @@ public final class CraftingHelper {
 		int room = fuel.getMaxCount() - fuelSlot.getCount();
 		int count = Math.min(room, (int) Math.ceil(missing / each - 1e-6));
 		if (count > 0) {
-			move(client, handler, fuel.copy(), FURNACE_FIRST_PLAYER_SLOT, FURNACE_FUEL, count);
+			move(client, handler, same(fuel.copy()), FURNACE_FUEL, count);
 		}
 	}
 
@@ -403,9 +558,9 @@ public final class CraftingHelper {
 		Set<String> wanted = wantedIds();
 		ItemStack fitting = null;
 		ItemStack smallest = null;
-		for (int index = FURNACE_FIRST_PLAYER_SLOT; index < handler.slots.size(); index++) {
+		for (int index = 0; index < handler.slots.size(); index++) {
 			ItemStack stack = handler.getSlot(index).getStack();
-			if (stack.isEmpty() || stack.getMaxCount() <= 1 || !fuels.isFuel(stack)
+			if (!isCarried(handler.getSlot(index)) || stack.isEmpty() || stack.getMaxCount() <= 1 || !fuels.isFuel(stack)
 					|| ItemStack.areItemsAndComponentsEqual(stack, input) || wanted.contains(ItemNames.idOf(stack))) {
 				continue;
 			}
@@ -521,6 +676,9 @@ public final class CraftingHelper {
 					lines.add(Text.translatable("resourceledger.craft.click", crafts, crafts * candidate.perCraft()));
 					lines.add(Text.translatable("resourceledger.craft.shift_click"));
 					lines.add(Text.translatable("resourceledger.craft.ctrl_click"));
+					if (candidate.layout() != null) {
+						lines.add(Text.translatable("resourceledger.craft.by_hand").formatted(net.minecraft.util.Formatting.GRAY));
+					}
 				}
 				case FURNACE -> {
 					lines.add(Text.translatable("resourceledger.craft.click.furnace", crafts, crafts * candidate.perCraft()));
@@ -577,6 +735,14 @@ public final class CraftingHelper {
 			boolean all = Screen.hasShiftDown();
 			boolean take = Screen.hasControlDown() && station != Station.FURNACE;
 			pendingTake = -1;
+			checking = null;
+			if (candidate.layout() != null && handler instanceof AbstractCraftingScreenHandler grid) {
+				pendingLeft = 0;
+				pendingFuel = -1;
+				layOut(client, grid, candidate, all, take);
+				frames = 0;
+				return true;
+			}
 			if (handler instanceof StonecutterScreenHandler cutter) {
 				pendingLeft = 0;
 				pendingFuel = -1;
@@ -649,6 +815,7 @@ public final class CraftingHelper {
 			// What a furnace already has in hand needs no subtracting here: every furnace looked into
 			// is part of the stock (see Storage), so the plan has already taken it off.
 			Map<String, Candidate> found = new LinkedHashMap<>();
+			Set<String> inBook = new HashSet<>();
 			for (RecipeResultCollection collection : client.player.getRecipeBook().getOrderedResults()) {
 				for (RecipeDisplayEntry entry : collection.getAllRecipes()) {
 					RecipeDisplay display = entry.display();
@@ -661,15 +828,48 @@ public final class CraftingHelper {
 					}
 					ItemStack result = results.get(0);
 					String id = ItemNames.idOf(result);
+					inBook.add(id);
 					Double need = needs.get(id);
 					if (need == null || need <= 1e-6 || found.containsKey(id) || !entry.isCraftable(finder)) {
 						continue;
 					}
 					found.put(id, new Candidate(entry, result, id, ItemNames.display(id, set), Amounts.up(need),
-							onList.contains(id), Math.max(1, result.getCount()), ItemStack.EMPTY, 0));
+							onList.contains(id), Math.max(1, result.getCount()), ItemStack.EMPTY, 0, null));
 				}
 			}
+			if (handler instanceof AbstractCraftingScreenHandler grid) {
+				addByHand(grid, needs, onList, set, found, inBook);
+			}
 			return new ArrayList<>(found.values());
+		}
+
+		/**
+		 * What the book does not know at all but the game jar does, if the inventory has it. Something
+		 * the book does know, even locked out for want of ingredients, is the server's own business.
+		 */
+		private void addByHand(AbstractCraftingScreenHandler handler, Map<String, Double> needs, Set<String> onList,
+				RecipeSet set, Map<String, Candidate> found, Set<String> inBook) {
+			Map<String, Integer> carried = carried(handler);
+			if (carried.isEmpty()) {
+				return;
+			}
+			GridRecipes recipes = Recipes.grid();
+			for (Map.Entry<String, Double> need : needs.entrySet()) {
+				String id = need.getKey();
+				if (need.getValue() <= 1e-6 || RecipeSet.isGroup(id) || found.containsKey(id) || inBook.contains(id)) {
+					continue;
+				}
+				for (GridRecipes.Layout layout : recipes.forOutput(id)) {
+					if (!layout.fits(handler.getWidth(), handler.getHeight()) || RejectedRecipes.isRejected(layout.name())
+							|| assign(layout, carried, 1) == null) {
+						continue;
+					}
+					ItemStack result = ItemNames.icon(id, set).copyWithCount(Math.max(1, layout.count()));
+					found.put(id, new Candidate(null, result, id, ItemNames.display(id, set), Amounts.up(need.getValue()),
+							onList.contains(id), Math.max(1, layout.count()), ItemStack.EMPTY, 0, layout));
+					break;
+				}
+			}
 		}
 
 		/**
@@ -722,7 +922,7 @@ public final class CraftingHelper {
 						continue;
 					}
 					Candidate candidate = new Candidate(null, result, id, ItemNames.display(id, set), Amounts.up(need),
-							onList.contains(id), Math.max(1, result.getCount()), input, have);
+							onList.contains(id), Math.max(1, result.getCount()), input, have, null);
 					Candidate other = found.get(id);
 					if (other == null || better(planner, set, candidate, other)) {
 						found.put(id, candidate);
