@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"package": "com.glamardor.resourceledger.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"HandledScreenAccessor",
+		"RecipeFinderAccessor",
+		"ScreenMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
