@@ -85,6 +85,11 @@ class PlannerTest {
 		Assertions.assertEquals(4256, Math.ceil(plan.gather().get("minecraft:clay_ball") - 1e-6), 1.0);
 		Assertions.assertEquals(17544, Math.ceil(plan.gather().get("minecraft:prismarine_shard") - 1e-6), 1.0);
 
+		// Where each gathered thing goes adds up to how much of it is gathered.
+		plan.gather().forEach((id, amount) -> Assertions.assertEquals(amount,
+				plan.uses().get(id).values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6, id));
+		System.out.println("clay goes into: " + plan.uses().get("minecraft:clay_ball"));
+
 		// With planks in the chest, fewer spruce logs are needed for the spruce stairs.
 		Planner.Plan stocked = new Planner(reign).plan(Map.of("minecraft:spruce_stairs", 4L),
 				Map.of("minecraft:spruce_planks", 6L));
@@ -101,5 +106,16 @@ class PlannerTest {
 				ListText.parse("\"Item\",\"Total\",\"Missing\",\"Available\"\n\"Jungle Planks\",807,0,0"));
 		Assertions.assertEquals(List.of(new ListText.Entry("Еловые доски", 929)), ListText.parse(
 				"+----+\n| Item | Total | Missing | Available |\n| Еловые доски    |   929 |       0 |         1 |"));
+	}
+
+	@Test
+	void readsTheMissingColumn() {
+		String table = "| Item | Total | Missing | Available |\n| Камень | 94 | 30 | 0 |\n| Доски | 10 | 0 | 0 |";
+		Assertions.assertEquals(List.of(new ListText.Entry("Камень", 30)), ListText.parse(table, true));
+		Assertions.assertEquals(List.of(new ListText.Entry("Камень", 94), new ListText.Entry("Доски", 10)),
+				ListText.parse(table, false));
+		Assertions.assertEquals(List.of(new ListText.Entry("Jungle Planks", 7)),
+				ListText.parse("\"Jungle Planks\",807,7,0", true));
+		Assertions.assertEquals(List.of(new ListText.Entry("Камень", 94)), ListText.parse("Камень 94", true));
 	}
 }

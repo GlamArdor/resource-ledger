@@ -10,6 +10,7 @@ import com.glamardor.resourceledger.data.ItemNames;
 import com.glamardor.resourceledger.data.Recipes;
 import com.glamardor.resourceledger.data.RejectedRecipes;
 import com.glamardor.resourceledger.mixin.HandledScreenAccessor;
+import com.glamardor.resourceledger.mixin.RecipeFinderAccessor;
 import com.glamardor.resourceledger.ResourceLedgerClient;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
@@ -84,6 +85,12 @@ public final class CraftingHelper {
 	/** Ticks a furnace takes per item. A blast furnace or smoker is twice as fast but burns fuel twice as fast too. */
 	private static final double TICKS_PER_SMELT = 200;
 
+	/**
+	 * Ticks between two "one craft" requests. Paper drops place-recipe packets beyond five a second
+	 * (counted over four seconds) out of the box, so one a tick stopped at about twenty crafts.
+	 */
+	private static final int RECIPE_INTERVAL = 5;
+
 	private static final int FURNACE_INPUT = 0;
 	private static final int FURNACE_FUEL = 1;
 	private static final int FURNACE_OUTPUT = 2;
@@ -91,12 +98,13 @@ public final class CraftingHelper {
 	/**
 	 * Crafts still to be added one at a time. The game's request knows only "one craft" and "as
 	 * many as fit", so an exact amount is "one craft" asked for that many times – exactly what
-	 * clicking a recipe in the book again and again does. One a tick, so the server gets them in a
-	 * steady trickle rather than a burst.
+	 * clicking a recipe in the book again and again does. One every {@link #RECIPE_INTERVAL} ticks,
+	 * slow enough that a server limiting the requests does not throw any away.
 	 */
 	private static int pendingSync = -1;
 	private static net.minecraft.recipe.NetworkRecipeId pendingRecipe;
 	private static int pendingLeft;
+	private static int pendingDelay;
 	/**
 	 * Ticks until the fuel is looked at, once the furnace input is in. The server fills the input, so
 	 * how much went in is known only after it has answered.
@@ -198,8 +206,11 @@ public final class CraftingHelper {
 			return;
 		}
 		if (pendingLeft > 0) {
-			client.interactionManager.clickRecipe(pendingSync, pendingRecipe, false);
-			pendingLeft--;
+			if (--pendingDelay <= 0) {
+				client.interactionManager.clickRecipe(pendingSync, pendingRecipe, false);
+				pendingLeft--;
+				pendingDelay = RECIPE_INTERVAL;
+			}
 			return;
 		}
 		if (pendingFuel > 0) {
@@ -321,6 +332,24 @@ public final class CraftingHelper {
 		long needed = (candidate.need() + candidate.perCraft() - 1) / candidate.perCraft();
 		int crafts = (int) Math.max(1, Math.min(MAX_CRAFTS, needed));
 		return candidate.input().isEmpty() ? crafts : Math.min(crafts, Math.max(1, candidate.inputHave()));
+	}
+
+	/**
+	 * How many crafts "as many as fit" would put in, as far as the client can tell: what the inventory
+	 * and the grid make, at most a stack. The server may stop earlier on a smaller stack size, but then
+	 * crafting one at a time stops there as well.
+	 */
+	private static int fillCrafts(MinecraftClient client, net.minecraft.screen.AbstractRecipeScreenHandler handler,
+			RecipeDisplayEntry entry) {
+		if (entry.craftingRequirements().isEmpty()) {
+			return Integer.MAX_VALUE;
+		}
+		RecipeFinder finder = new RecipeFinder();
+		client.player.getInventory().populateRecipeFinder(finder);
+		handler.populateRecipeFinder(finder);
+		int most = ((RecipeFinderAccessor) finder).resourceledger$matcher()
+				.countCrafts(entry.craftingRequirements().get(), MAX_CRAFTS, null);
+		return Math.min(MAX_CRAFTS, most);
 	}
 
 	/**
@@ -752,7 +781,9 @@ public final class CraftingHelper {
 				if (take) {
 					takeLater(sync, StonecutterScreenHandler.OUTPUT_ID, 1);
 				}
-			} else if (all) {
+			} else if (all || (handler instanceof net.minecraft.screen.AbstractRecipeScreenHandler book
+					&& crafts(candidate) >= fillCrafts(client, book, candidate.entry()))) {
+				// Everything that fits is no more than what is missing: one request instead of dozens.
 				pendingLeft = 0;
 				client.interactionManager.clickRecipe(sync, candidate.entry().id(), true);
 				pendingSync = sync;
@@ -762,6 +793,7 @@ public final class CraftingHelper {
 				pendingSync = sync;
 				pendingRecipe = candidate.entry().id();
 				pendingLeft = crafts(candidate) - 1;
+				pendingDelay = RECIPE_INTERVAL;
 				pendingFuel = station == Station.FURNACE ? 3 : -1;
 			}
 			if (take && station == Station.GRID) {

@@ -97,6 +97,9 @@ public class LedgerConfig {
 	/** The list screen shows what to gather rather than the list itself. */
 	public boolean gatherView = false;
 
+	/** Litematica's lists come in by what is still missing from the build, not by the total. */
+	public boolean importMissing = false;
+
 	// ── Bookkeeping ──────────────────────────────────────────────────────────
 
 	/**
@@ -190,10 +193,12 @@ public class LedgerConfig {
 		String list = activeList;
 		boolean missing = onlyMissing;
 		boolean gather = gatherView;
+		boolean importBy = importMissing;
 		copyInto(new LedgerConfig(), this);
 		activeList = list;
 		onlyMissing = missing;
 		gatherView = gather;
+		importMissing = importBy;
 		save();
 	}
 

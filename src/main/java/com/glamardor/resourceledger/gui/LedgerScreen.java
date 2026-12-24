@@ -41,6 +41,9 @@ import java.util.Map;
  */
 public class LedgerScreen extends Screen {
 
+	/** Lines of the list named in a gathered item's tooltip before the rest is just counted. */
+	private static final int USES_SHOWN = 12;
+
 	private static final int ROW_WIDTH = 360;
 
 	@Nullable
@@ -236,7 +239,8 @@ public class LedgerScreen extends Screen {
 				}
 				long need = Amounts.up(entry.getValue());
 				long have = Amounts.up(plan.stocked().getOrDefault(entry.getKey(), 0.0));
-				list.add(new Row(entry.getKey(), name, need, have, false, gatherTooltip(entry.getKey(), have, need)));
+				list.add(new Row(entry.getKey(), name, need, have, false, gatherTooltip(entry.getKey(), have, need,
+						plan.uses().getOrDefault(entry.getKey(), Map.of()), set)));
 			}
 			if (!config.onlyMissing) {
 				for (Map.Entry<String, Double> entry : plan.stocked().entrySet()) {
@@ -308,11 +312,27 @@ public class LedgerScreen extends Screen {
 		return out;
 	}
 
-	private static List<Text> gatherTooltip(String id, long have, long need) {
+	/** How much to gather, and which lines of the list it goes into. */
+	private static List<Text> gatherTooltip(String id, long have, long need, Map<String, Double> uses,
+			@Nullable RecipeSet set) {
 		List<Text> out = new ArrayList<>();
 		out.add(Text.translatable("resourceledger.screen.tip.gather", Amounts.full(id, need)).formatted(Formatting.GOLD));
 		if (have > 0) {
 			out.add(Text.translatable("resourceledger.screen.tip.gather_have", have).formatted(Formatting.GRAY));
+		}
+		if (!uses.isEmpty()) {
+			out.add(Text.translatable("resourceledger.screen.tip.used_in").formatted(Formatting.GRAY));
+			int shown = 0;
+			for (Map.Entry<String, Double> use : uses.entrySet()) {
+				if (shown == USES_SHOWN) {
+					out.add(Text.translatable("resourceledger.screen.tip.used_in_more", uses.size() - shown)
+							.formatted(Formatting.DARK_GRAY));
+					break;
+				}
+				out.add(Text.literal("  ").append(ItemNames.display(use.getKey(), set))
+						.append(" – " + Amounts.up(use.getValue())).formatted(Formatting.GRAY));
+				shown++;
+			}
 		}
 		return out;
 	}

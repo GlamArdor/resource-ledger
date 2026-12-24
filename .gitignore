@@ -22,3 +22,6 @@ classes/
 run/
 libs-ref/
 jp.sh
+
+# logs of builds and test runs
+*.log

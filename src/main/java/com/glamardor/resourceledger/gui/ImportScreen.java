@@ -3,6 +3,7 @@ package com.glamardor.resourceledger.gui;
 import com.glamardor.resourceledger.Ledger;
 import com.glamardor.resourceledger.ResourceLedger;
 import com.glamardor.resourceledger.config.ConfigScreenMarker;
+import com.glamardor.resourceledger.config.LedgerConfig;
 import com.glamardor.resourceledger.core.ListText;
 import com.glamardor.resourceledger.data.ItemNames;
 import com.glamardor.resourceledger.data.ListStore;
@@ -60,11 +61,21 @@ public class ImportScreen extends Screen {
 		int center = this.width / 2;
 		int left = center - 180;
 
-		nameField = new TextFieldWidget(this.textRenderer, left + 90, 22, 270, 18, Text.translatable("resourceledger.import.name"));
+		nameField = new TextFieldWidget(this.textRenderer, left + 90, 22, 180, 18, Text.translatable("resourceledger.import.name"));
 		nameField.setMaxLength(80);
 		nameField.setText(name.isEmpty() ? defaultName() : name);
 		nameField.setChangedListener(value -> name = value);
 		addDrawableChild(nameField);
+
+		ButtonWidget countBy = ButtonWidget.builder(countByLabel(), button -> {
+			LedgerConfig config = LedgerConfig.get();
+			config.importMissing = !config.importMissing;
+			LedgerConfig.save();
+			button.setMessage(countByLabel());
+			preview();
+		}).dimensions(left + 273, 21, 87, 20).build();
+		countBy.setTooltip(Tooltip.of(Text.translatable("resourceledger.import.count_by.tooltip")));
+		addDrawableChild(countBy);
 
 		box = EditBoxWidget.builder()
 				.x(left).y(46)
@@ -112,13 +123,18 @@ public class ImportScreen extends Screen {
 		preview();
 	}
 
+	private static Text countByLabel() {
+		return Text.translatable(LedgerConfig.get().importMissing
+				? "resourceledger.import.count_by.missing" : "resourceledger.import.count_by.total");
+	}
+
 	private static String defaultName() {
 		return "list " + LocalDate.now();
 	}
 
 	/** Shows how many lines were understood, before anything is saved. */
 	private void preview() {
-		List<ListText.Entry> entries = ListText.parse(text);
+		List<ListText.Entry> entries = ListText.parse(text, LedgerConfig.get().importMissing);
 		if (entries.isEmpty()) {
 			status = Text.translatable("resourceledger.import.nothing");
 			statusColor = 0xFFB0B0B0;
@@ -141,7 +157,7 @@ public class ImportScreen extends Screen {
 	}
 
 	private void save() {
-		List<ListText.Entry> entries = ListText.parse(text);
+		List<ListText.Entry> entries = ListText.parse(text, LedgerConfig.get().importMissing);
 		if (entries.isEmpty()) {
 			return;
 		}
@@ -161,7 +177,7 @@ public class ImportScreen extends Screen {
 	}
 
 	private void fromLitematica() {
-		Litematica.Result result = Litematica.read();
+		Litematica.Result result = Litematica.read(LedgerConfig.get().importMissing);
 		if (result.problem() != null) {
 			status = result.problem();
 			statusColor = 0xFFFF6A5A;

@@ -59,9 +59,10 @@ public final class Planner {
 	 * @param stocked  how much of each gathered thing the stock already covers, for "have/need"
 	 * @param craft    everything that still has to be made on the way, list items included
 	 * @param smelts   how many items go through a furnace
+	 * @param uses     for each gathered thing, how much of it each list line takes, largest first
 	 */
 	public record Plan(List<Line> lines, Map<String, Double> gather, Map<String, Double> stocked,
-			Map<String, Double> craft, double smelts) {
+			Map<String, Double> craft, double smelts, Map<String, Map<String, Double>> uses) {
 	}
 
 	/**
@@ -85,14 +86,22 @@ public final class Planner {
 		}
 
 		Expansion expansion = new Expansion(pool);
-		remaining.forEach((id, amount) -> expansion.need(id, amount, true, 0));
-		return new Plan(lines, expansion.gather, expansion.stocked, expansion.craft, expansion.smelts);
+		remaining.forEach((id, amount) -> expansion.need(id, amount, true, 0, id));
+		Map<String, Map<String, Double>> uses = new HashMap<>();
+		expansion.uses.forEach((id, by) -> {
+			Map<String, Double> sorted = new LinkedHashMap<>();
+			by.entrySet().stream()
+					.sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+					.forEach(entry -> sorted.put(entry.getKey(), entry.getValue()));
+			uses.put(id, sorted);
+		});
+		return new Plan(lines, expansion.gather, expansion.stocked, expansion.craft, expansion.smelts, uses);
 	}
 
 	/** What a single thing breaks down to, ignoring any stock: for the tooltip of a line. */
 	public Map<String, Double> breakdown(String id, double amount) {
 		Expansion expansion = new Expansion(new HashMap<>());
-		expansion.need(id, amount, true, 0);
+		expansion.need(id, amount, true, 0, id);
 		return expansion.gather;
 	}
 
@@ -134,16 +143,23 @@ public final class Planner {
 		final Map<String, Double> gather = new LinkedHashMap<>();
 		final Map<String, Double> stocked = new LinkedHashMap<>();
 		final Map<String, Double> craft = new LinkedHashMap<>();
+		final Map<String, Map<String, Double>> uses = new HashMap<>();
 		double smelts;
 
 		Expansion(Map<String, Double> pool) {
 			this.pool = pool;
 		}
 
+		private void gathered(String id, double amount, String line) {
+			gather.merge(id, amount, Double::sum);
+			uses.computeIfAbsent(id, key -> new HashMap<>()).merge(line, amount, Double::sum);
+		}
+
 		/**
-		 * @param top true for a list line, whose stock was already taken in the first step
+		 * @param top  true for a list line, whose stock was already taken in the first step
+		 * @param line the list line this is all for
 		 */
-		void need(String id, double amount, boolean top, int depth) {
+		void need(String id, double amount, boolean top, int depth, String line) {
 			if (amount <= EPSILON || depth > 64) {
 				return;
 			}
@@ -160,15 +176,15 @@ public final class Planner {
 			if (RecipeSet.isGroup(id)) {
 				GroupChoice choice = choose(id);
 				if (choice.gatherAsIs()) {
-					gather.merge(id, amount, Double::sum);
+					gathered(id, amount, line);
 				} else {
-					need(choice.target(), amount * choice.factor(), false, depth + 1);
+					need(choice.target(), amount * choice.factor(), false, depth + 1, line);
 				}
 				return;
 			}
 			Recipe recipe = recipeFor(id);
 			if (recipe == null) {
-				gather.merge(id, amount, Double::sum);
+				gathered(id, amount, line);
 				return;
 			}
 			craft.merge(id, amount, Double::sum);
@@ -177,7 +193,7 @@ public final class Planner {
 				smelts += crafts;
 			}
 			for (Map.Entry<String, Double> input : recipe.inputs().entrySet()) {
-				need(input.getKey(), crafts * input.getValue(), false, depth + 1);
+				need(input.getKey(), crafts * input.getValue(), false, depth + 1, line);
 			}
 		}
 

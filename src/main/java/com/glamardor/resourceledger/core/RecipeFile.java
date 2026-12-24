@@ -163,7 +163,7 @@ public final class RecipeFile {
 	/**
 	 * What the Reign server changes. A log is split on a stump into three billets on average
 	 * (sixteen logs make forty-eight), a billet is one board, a board is four sticks or one block of
-	 * planks. Wool is spun from thread one to one, thread from three fluff.
+	 * planks. Wool is spun from thread four to four, thread from three fluff.
 	 */
 	public static String defaultReign() {
 		StringBuilder out = new StringBuilder();
@@ -182,7 +182,7 @@ public final class RecipeFile {
 		}
 		out.append("    { \"result\": \"minecraft:stick\", \"count\": 12, \"ingredients\": { \"#minecraft:logs\": 1 },")
 				.append(" \"station\": \"Пень: бревно → 3 доски, доска → 4 палки\" },\n");
-		out.append("    { \"result\": \"minecraft:white_wool\", \"count\": 1, \"ingredients\": { \"minecraft:string\": 1 } },\n");
+		out.append("    { \"result\": \"minecraft:white_wool\", \"count\": 4, \"ingredients\": { \"minecraft:string\": 4 } },\n");
 		out.append("    { \"result\": \"minecraft:string\", \"count\": 1, \"ingredients\": { \"reign:fluff\": 3 } }\n");
 		out.append("  ]\n");
 		out.append("}\n");

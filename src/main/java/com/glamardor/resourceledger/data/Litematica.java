@@ -38,8 +38,10 @@ public final class Litematica {
 	 * The material list Litematica has open, or failing that the one of the selected placement.
 	 * Litematica works a placement's list out in the background the first time it is asked, so
 	 * that case can come back empty with a request to try again in a moment.
+	 *
+	 * <p>{@code missing} takes what is not yet placed instead of the whole build.
 	 */
-	public static Result read() {
+	public static Result read(boolean missing) {
 		if (!present()) {
 			return failure("resourceledger.import.litematica.missing");
 		}
@@ -69,11 +71,14 @@ public final class Litematica {
 			Map<String, Long> out = new LinkedHashMap<>();
 			for (Object entry : entries) {
 				ItemStack stack = (ItemStack) call(entry, "getStack");
-				Object total = call(entry, "getCountTotal");
-				if (stack == null || stack.isEmpty() || !(total instanceof Number number) || number.longValue() <= 0) {
+				Object count = call(entry, missing ? "getCountMissing" : "getCountTotal");
+				if (stack == null || stack.isEmpty() || !(count instanceof Number number) || number.longValue() <= 0) {
 					continue;
 				}
 				out.merge(ItemNames.idOf(stack), number.longValue(), Long::sum);
+			}
+			if (out.isEmpty() && missing) {
+				return failure("resourceledger.import.litematica.complete");
 			}
 			Object name = call(list, "getName");
 			return new Result(name == null ? null : name.toString(), out, null);

@@ -12,12 +12,15 @@ import java.util.regex.Pattern;
  *
  * <ul>
  * <li>Litematica's text export: a table drawn with {@code |} and {@code +---+}, the name in the
- *     first column and the total in the second.</li>
+ *     first column, the total in the second and what is missing in the third.</li>
  * <li>Litematica's CSV export: {@code "Name",total,missing,available}.</li>
  * <li>A list typed or pasted by hand: one thing per line, the name and then the amount –
  *     {@code Камень 94}, {@code Камень: 94}, {@code Камень x94}, {@code minecraft:stone 94}. Anything
  *     in brackets at the end is ignored, so a list with stacks written out can be pasted back.</li>
  * </ul>
+ *
+ * <p>Litematica's exports can be read by the total or by what is still missing from the build;
+ * a hand-typed list has the one number either way.
  *
  * <p>Names are left as written; turning them into items is the game's business, it knows the
  * languages.
@@ -27,7 +30,7 @@ public final class ListText {
 	public record Entry(String name, long count) {
 	}
 
-	private static final Pattern CSV = Pattern.compile("^\\s*\"((?:[^\"]|\"\")*)\"\\s*[,;]\\s*(\\d+)");
+	private static final Pattern CSV = Pattern.compile("^\\s*\"((?:[^\"]|\"\")*)\"\\s*[,;]\\s*(\\d+)(?:\\s*[,;]\\s*(\\d+))?");
 	private static final Pattern TRAILING_BRACKETS = Pattern.compile("\\s*[(\\[][^()\\[\\]]*[)\\]]\\s*$");
 	private static final Pattern NAME_THEN_COUNT =
 			Pattern.compile("^(.+?)(?:\\s*[:=\\-–]\\s*|\\s+[x×*]\\s*|\\s+)(\\d+)\\s*(?:шт\\.?|pcs\\.?)?$", Pattern.CASE_INSENSITIVE);
@@ -39,9 +42,14 @@ public final class ListText {
 
 	/** Every entry found, with repeats added together, in the order they first appear. */
 	public static List<Entry> parse(String text) {
+		return parse(text, false);
+	}
+
+	/** The same, with Litematica's exports read by their "missing" column when {@code missing} is set. */
+	public static List<Entry> parse(String text, boolean missing) {
 		Map<String, Long> merged = new LinkedHashMap<>();
 		for (String raw : text.split("\\R")) {
-			Entry entry = line(raw);
+			Entry entry = line(raw, missing);
 			if (entry != null && entry.count() > 0) {
 				merged.merge(entry.name(), entry.count(), Long::sum);
 			}
@@ -51,7 +59,7 @@ public final class ListText {
 		return out;
 	}
 
-	static Entry line(String raw) {
+	static Entry line(String raw, boolean missing) {
 		String line = raw.strip();
 		if (line.isEmpty() || line.startsWith("+") || line.startsWith("//") || line.startsWith("#")) {
 			return null;
@@ -59,18 +67,20 @@ public final class ListText {
 		if (line.startsWith("|")) {
 			String[] cells = line.split("\\|");
 			// "", name, total, missing, available
-			if (cells.length >= 3) {
+			int column = missing ? 3 : 2;
+			if (cells.length > column) {
 				String name = cells[1].strip();
-				String total = cells[2].strip();
-				if (!name.isEmpty() && total.matches("\\d+")) {
-					return new Entry(name, Long.parseLong(total));
+				String count = cells[column].strip();
+				if (!name.isEmpty() && count.matches("\\d+")) {
+					return new Entry(name, Long.parseLong(count));
 				}
 			}
 			return null;
 		}
 		Matcher csv = CSV.matcher(line);
 		if (csv.find()) {
-			return new Entry(csv.group(1).replace("\"\"", "\"").strip(), Long.parseLong(csv.group(2)));
+			String count = missing && csv.group(3) != null ? csv.group(3) : csv.group(2);
+			return new Entry(csv.group(1).replace("\"\"", "\"").strip(), Long.parseLong(count));
 		}
 		String plain = line;
 		Matcher brackets = TRAILING_BRACKETS.matcher(plain);

@@ -180,7 +180,7 @@ public class ResourceLedgerClient implements ClientModInitializer {
 	}
 
 	private static int fromLitematica(FabricClientCommandSource source) {
-		Litematica.Result result = Litematica.read();
+		Litematica.Result result = Litematica.read(LedgerConfig.get().importMissing);
 		if (result.problem() != null) {
 			source.sendError(result.problem());
 			return 0;
