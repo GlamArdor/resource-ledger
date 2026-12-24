@@ -3,6 +3,7 @@ package com.glamardor.resourceledger.core;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
@@ -37,6 +38,7 @@ class PlannerTest {
 	private static Map<String, String> russianNames() throws Exception {
 		Path assets = Path.of(System.getProperty("user.home"), ".gradle/caches/fabric-loom/assets");
 		Path index = assets.resolve("indexes/1.21.8-26.json");
+		Assumptions.assumeTrue(Files.exists(index), "the game's assets are not downloaded");
 		JsonObject objects = JsonParser.parseString(Files.readString(index)).getAsJsonObject().getAsJsonObject("objects");
 		String hash = objects.getAsJsonObject("minecraft/lang/ru_ru.json").get("hash").getAsString();
 		Path lang = assets.resolve("objects/" + hash.substring(0, 2) + "/" + hash);
@@ -61,8 +63,10 @@ class PlannerTest {
 		List<String> problems = RecipeFile.apply(reign, RecipeFile.defaultReign());
 		Assertions.assertTrue(problems.isEmpty(), problems.toString());
 
+		// a real list of materials, not part of the repository: -Dledger.list or run/list.txt
+		Path listFile = Path.of(System.getProperty("ledger.list", "run/list.txt"));
+		Assumptions.assumeTrue(Files.exists(listFile), "no list of materials to check against");
 		Map<String, String> names = russianNames();
-		Path listFile = Path.of("C:/claude/tmp/list.txt");
 		Map<String, Long> list = new LinkedHashMap<>();
 		for (ListText.Entry entry : ListText.parse(Files.readString(listFile, StandardCharsets.UTF_8))) {
 			String id = names.get(normal(entry.name()));
