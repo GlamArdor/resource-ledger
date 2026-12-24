@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "resourceledger-test",
+	"version": "1.0.0",
+	"name": "resourceledger tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"com.glamardor.resourceledger.test.LedgerGameTest"
+		]
+	},
+	"depends": {
+		"resourceledger": "*"
+	}
+}

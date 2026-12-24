@@ -1,0 +1,104 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = "${project.mod_version}+26.4"
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	maven {
+		url = "https://api.modrinth.com/maven"
+		content { includeGroup "maven.modrinth" }
+	}
+	maven {
+		name = 'Henkelmax'
+		url = 'https://maven.maxhenkel.de/repository/public'
+	}
+	mavenCentral()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Only ever touched from inside a try in the screen factory, so the jar runs without them.
+	compileOnly "maven.modrinth:modmenu:${project.modmenu_version}"
+	compileOnly "maven.modrinth:cloth-config:${project.cloth_config_version}"
+	localRuntime "maven.modrinth:modmenu:${project.modmenu_version}"
+	localRuntime "maven.modrinth:placeholder-api:${project.placeholder_api_version}"
+	localRuntime "maven.modrinth:cloth-config:${project.cloth_config_version}"
+
+	testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+	// The planner is checked against the real recipes of the game, read straight from its jar.
+	doFirst {
+		systemProperty "ledger.clientJar", loom.minecraftProvider.minecraftClientJar.absolutePath
+	}
+	testLogging {
+		showStandardStreams = true
+	}
+}
+
+processResources {
+	inputs.property "version", project.version
+	inputs.property "minecraft_range", project.minecraft_range
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version, "minecraft_range": project.minecraft_range
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+	it.options.compilerArgs += ['-Xmaxerrs', '1000']
+}
+
+java {
+	withSourcesJar()
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
+}
+
+loom {
+	runs {
+		configureEach {
+			vmArg "-Dmixin.debug.export=true"
+			// Development only: the log shows whether the recipes and names were read.
+			vmArg "-Dresourceledger.selftest=true"
+			// -Pbackend=opengl|vulkan picks the graphics backend for a run
+			if (project.hasProperty("backend")) programArgs "--graphicsBackend", project.property("backend")
+			// -Pbig opens the window at the size the test wants, so it is never resized in a world
+			if (project.hasProperty("big")) programArgs "--width", "1280", "--height", "720"
+		}
+	}
+}
+
+// src/gametest: a client game test that builds a flat world and drives the mod (./gradlew runClientGameTest)
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "resourceledger-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+// Litematica is NOT a dependency: its material list is read by reflection. The game test borrows
+// the real jars from the profile to check that the reflection still finds everything.
+dependencies {
+	// -PnoLitematica leaves them out, to tell their faults from ours
+	if (!project.hasProperty("noLitematica")) gametestRuntimeOnly files("${project.contik_mods}/litematica-fabric-26.4.1-0.30.2.jar",
+			"${project.contik_mods}/malilib-fabric-26.4.1-0.31.1.jar")
+}
