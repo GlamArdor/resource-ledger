@@ -1,5 +1,7 @@
 # Resource Ledger
 
+[![Поддержать на Boosty](https://img.shields.io/badge/Support_me-Boosty-F15F2C?logo=boosty&logoColor=white)](https://boosty.to/glam_ardor?utm_source=git&utm_medium=readme&utm_campaign=resource-ledger)
+
 Клиентский мод для Fabric, который держит перед глазами список материалов для постройки, пока ты его собираешь.
 
 - **Импорт списка** из Litematica (напрямую или из экспортированного `.txt`/`.csv`), из буфера обмена или набранного руками: `Камень 94`, `Камень 94 (1 ст. + 30 шт.)`, `minecraft:stone 94`.
@@ -76,3 +78,9 @@
 ## Лицензия
 
 LGPL-3.0-or-later.
+
+## Ссылки
+
+Мод бесплатный. Если он вам пригодился, [поддержите меня на Boosty](https://boosty.to/glam_ardor?utm_source=git&utm_medium=readme&utm_campaign=resource-ledger): так я смогу и дальше делать новые моды. Там же мои аватары для Figura.
+
+[Boosty](https://boosty.to/glam_ardor?utm_source=git&utm_medium=readme&utm_campaign=resource-ledger) · [Modrinth](https://modrinth.com/user/Glam_Ardor) · [GitHub](https://github.com/GlamArdor) · [Codeberg](https://codeberg.org/Glam_Ardor) · [Discord](https://discord.com/users/276416041188458499)
